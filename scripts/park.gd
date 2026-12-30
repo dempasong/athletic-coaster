@@ -6,9 +6,10 @@ extends Node3D
 ## ジェットコースター・ゴーカートに何度でも乗れる。来園者が歩き回り、
 ## 昼／夕方／夜を切り替えられ、花火も上げられる。勝ち負けも制限時間もない。
 ##
-## 操作: WASD/左スティック 移動、Space/A ジャンプ、Shift/B ダッシュ、
-##       ドラッグ/右スティック カメラ、E/Y 乗る・降りる、C/X 視点、V 写真、
-##       I 運行情報スマホ、J 地震、N 天気、T 時間帯、F 花火、K こえマイク、
+## 操作: WASD/左スティック 移動、A ミューズさんに電話、6 健太君に電話、
+##       Space/A ジャンプ、Shift/B ダッシュ、ドラッグ/右スティック カメラ、
+##       E/Y 乗る・降りる、C/X 視点、V 写真、I 運行情報スマホ、J 地震、
+##       N 天気、T 時間帯、F 花火、K こえマイク、
 ##       P 画面表示オンオフ、M 音、R 鉄道カードを出す、Home 入口へ戻る、
 ##       Esc/Q 閉園して終了。園内時計が24時になっても閉園する
 
@@ -131,6 +132,25 @@ var _loco_crossing_lamps: Array = []
 var _loco_crossing_active := false
 var _loco_crossing_t := 0.0  # 0 = barriers up, 1 = barriers down
 var _loco_crossings: Array = []  # every crossing around the ring
+var _loco_depot_state := "ring"  # ring / returning / depot / leaving
+var _loco_rain_suspended := false
+var _loco_disaster_stopped := false
+var _loco_derailed := false
+var _loco_derail_timer := 0.0
+var _loco_derail_cooldown := 20.0
+var _loco_derail_point_passes := 0
+var _loco_return_derailed := false  # once per depot-return journey
+var _loco_return_for_rain := false
+var _loco_trial_run := false
+var _loco_trial_angle_left := 0.0
+var _loco_route_q := 0.0  # metres from the north junction; negative on ring
+var _loco_spur_points: Array[Vector3] = []
+var _loco_spur_lengths: Array[float] = []
+var _loco_spur_total := 0.0
+var _loco_depot: Node3D
+var _loco_depot_door: Node3D
+var _loco_depot_door_amount := 0.0
+var _loco_depot_announced := false
 # railway outside the exit: ゆうえんち駅 (z=80) <-> まち駅 (z=138)
 var _rail_cars: Array[Node3D] = []
 var _rail_doors: Array[Node3D] = []
@@ -310,6 +330,14 @@ var _north_carousel: Node3D
 var _bus_driver_signs: Array = []
 var _inspector_checking_kind := ""  # bus the inspector checks
 var _bus_driver_maps: Array = []  # bus map by each driver seat
+var _bus_hud_map_panel: ColorRect
+var _bus_hud_map_sight_dot: Label
+var _bus_hud_map_route_dot: Label
+var _bus_hud_map_title: Label
+var _bus_hud_map_segments: Array = []
+var _bus_hud_map_stop_labels: Array = []
+var _bus_road_route_root: Node3D
+var _bus_road_route_segments := 0
 var _vehicle_kind := ""  # "" / car / bike / bus / route_bus
 var _vehicle_speed := 0.0
 var _vehicle_test_input := Vector2.ZERO  # autotest only
@@ -336,14 +364,57 @@ var _bus_wait_assign_t := 8.0
 var _bus_ticket_machines: Array[Node3D] = []
 var _bus_timetable_labels: Array[Label3D] = []
 var _bus_map_markers: Array = []  # per stop: [sightseeing, route] dots
+var _ground_signs: Array = []  # [root, text] signs on poles from the ground
+var _town_ground_count := 0  # ground slabs under the five-minute towns
+var _fire_stations: Array = []  # [root, name] fire stations
+var _model_shop: Node3D  # railway model shop in front of the entrance
+var _model_shop_clerk_speech: Label3D
+var _model_shop_layout_train: Node3D
+var _model_shop_layout_t := 0.0
+var _model_train_count := 0
+var _player_model_train: Node3D
+var _muse_holiday: Node3D  # Muse enjoying a day off in the park
+var _muse_speech: Label3D
+var _muse_envelope: Node3D
+var _muse_model: Node3D
+var _muse_cake: Node3D
+var _muse_route: Array = []
+var _muse_route_i := 0
+var _muse_dwell := 0.0
+var _in_muse_home := false
+var _muse_room: Node3D
+var _muse_home_char: Node3D
+var _muse_home_speech: Label3D
+var _muse_play_i := 0
+var _muse_play_timer := 0.0
+var _muse_ball: Node3D
+var _muse_ball_t := -1.0
+var _muse_toy_train: Node3D
+var _muse_train_on := false
+var _muse_home_cake: Node3D
+var _muse_following := false
+var _muse_zone := ""
+var _muse_call_cooldown := 0.0  # A also moves left; do not spam the phone
+var _muse_call_phone_t := 0.0  # smartphone shown in hand while calling
+var _muse_call_pending := false  # called while riding; she comes after alighting
+var _muse_umbrella: Node3D  # following Muse's umbrella, like the friends'
+var _muse_holiday_umbrella: Node3D  # holiday Muse's umbrella
+var _tunnel_exits := 0
+var _tunnel_parking_bays := 0
 var _bus_timetable_minute := -1
 var _bus_timetable_delayed := ""
+var _bus_at_stop := {"bus": -1, "route_bus": -1}
+var _bus_departures := {}
+var _bus_quake_suspended := false
+var _bus_quake_resumed := false
 var _shinkansen: Node3D
 var _shinkansen_t := 0.0
 var _shinkansen_at_town := false
 var _shinkansen_dwell := 12.0
 var _shinkansen_riding := false
 var _shinkansen_safety_panels: Array = []
+var _shinkansen_doors: Array = []  # platform screen doors, 6 per station
+var _shinkansen_door_open := {80.0: 0.0, 1946.0: 0.0}
 var _player_bus_tickets := 0
 var _bus_dest_i := 3
 const BUS_DESTS := ["ゆうえんち入口", "ゆうえんち駅", "ゆうえんちこうえん", "まち駅", "6かいだて駐車場"]
@@ -378,6 +449,9 @@ var _crossing_lights_b: Array = []
 var _crossing_amount := 0.0
 var _crossing_active := false
 var _crossing_bell_timer := 0.0
+var _loco_bell_timer := 0.0
+var _loco_bell_hi := true
+var _loco_bell_count := 0
 var _platform_doors: Array = []
 var _emergency_buttons: Array = []
 var _rail_emergency := false
@@ -583,6 +657,9 @@ const PLAYER_CHARACTERS := [
 		"pants": Color(0.85, 0.18, 0.18), "cap": true, "scale": 1.05},
 	{"name": "てんいんさん", "shirt": Color(0.25, 0.65, 0.6),
 		"pants": Color(0.2, 0.3, 0.45), "cap": false, "scale": 1.0},
+	{"name": "点検員", "shirt": Color(0.98, 0.55, 0.15),
+		"pants": Color(0.18, 0.25, 0.45), "cap": false, "scale": 1.0,
+		"inspector": true},
 ]
 var _toy_box_sign: Label3D
 var _login_bonus_path := "user://login_bonus.cfg"
@@ -667,6 +744,9 @@ const ATTRACTIONS := [
 
 
 func _ready() -> void:
+	Engine.max_fps = 30
+	camera.far = 600.0
+	sun.directional_shadow_max_distance = 180.0
 	_rng.seed = 20261214
 	var today := Time.get_date_dict_from_system()
 	_park_year = today["year"]
@@ -739,6 +819,13 @@ func _box(parent: Node, size: Vector3, pos: Vector3, color: Color,
 	mesh.material = _mat(color, emissive)
 	mi.mesh = mesh
 	mi.position = pos
+	var biggest := maxf(size.x, maxf(size.y, size.z))
+	if biggest < 0.8:
+		mi.visibility_range_end = 70.0
+	elif biggest < 2.0:
+		mi.visibility_range_end = 150.0
+	if biggest < 2.5:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	return mi
 
@@ -753,6 +840,10 @@ func _sphere(parent: Node, radius: float, pos: Vector3, color: Color,
 	mi.mesh = mesh
 	mi.position = pos
 	mi.scale = scale
+	if radius * 2.0 < 2.5:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if radius < 0.4:
+		mi.visibility_range_end = 70.0
 	parent.add_child(mi)
 	return mi
 
@@ -767,6 +858,10 @@ func _cylinder(parent: Node, radius: float, height: float, pos: Vector3,
 	mesh.material = _mat(color, emissive)
 	mi.mesh = mesh
 	mi.position = pos
+	if height < 2.5 and radius < 1.25:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if radius < 0.2 and height < 1.0:
+		mi.visibility_range_end = 70.0
 	parent.add_child(mi)
 	return mi
 
@@ -794,9 +889,55 @@ func _sign(text: String, pos: Vector3, color := Color(0.12, 0.2, 0.45), parent: 
 	label.outline_size = 18
 	label.outline_modulate = Color(1, 1, 1, 0.9)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.visibility_range_end = 220.0
 	label.position = pos
 	(parent if parent else self).add_child(label)
 	return label
+
+
+func _flat_sign(text: String, pos: Vector3, color: Color,
+		parent: Node, scale := 0.5, rot_y := 0.0) -> Label3D:
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = 110
+	label.pixel_size = 0.009 * scale
+	label.modulate = color
+	label.outline_size = 10
+	label.outline_modulate = Color(1, 1, 1, 0.85)
+	label.position = pos
+	label.rotation.y = rot_y
+	label.visibility_range_end = 160.0
+	parent.add_child(label)
+	return label
+
+
+func _ground_sign(text: String, pos: Vector3, color: Color,
+		scale := 0.62, board_color := Color(0.98, 0.98, 0.96),
+		rot_y := 0.0) -> Node3D:
+	# a sign board on poles that stand on the ground (pos.y is the
+	# ground or platform surface), readable from both sides, so no
+	# sign text floats in the air
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = rot_y
+	add_child(root)
+	var width := clampf(float(text.length()) * 0.92 * scale + 0.5,
+		1.6, 9.0)
+	var height := 1.15 * scale + 0.35
+	var pole_xs := [0.0] if width < 3.2 else [-width / 3.0, width / 3.0]
+	for pole_x in pole_xs:
+		_solid_box(Vector3(pole_x, 1.2, 0), Vector3(0.16, 2.4, 0.16),
+			Color(0.35, 0.38, 0.42), root)
+		_box(root, Vector3(0.7, 0.12, 0.7), Vector3(pole_x, 0.06, 0),
+			Color(0.55, 0.57, 0.6))
+	_box(root, Vector3(width + 0.16, height + 0.16, 0.08),
+		Vector3(0, 2.55, 0), color)
+	_box(root, Vector3(width, height, 0.14), Vector3(0, 2.55, 0),
+		board_color)
+	_flat_sign(text, Vector3(0, 2.55, 0.1), color, root, scale, 0.0)
+	_flat_sign(text, Vector3(0, 2.55, -0.1), color, root, scale, PI)
+	_ground_signs.append([root, text])
+	return root
 
 
 func _balloons(pos: Vector3) -> void:
@@ -2177,6 +2318,7 @@ func _build_train() -> void:
 		add_child(rail)
 	_box(self, Vector3(9, 0.35, 3.4), Vector3(0, 0.18, 45.4), Color(0.96, 0.85, 0.55))
 	_build_loco_crossing(center)
+	_build_loco_depot()
 	_sign("園内汽車", Vector3(0, 4.6, 45.5), Color(0.35, 0.6, 0.4))
 	# locomotive + two passenger cars
 	var car_colors := [Color(0.35, 0.65, 0.4), Color(0.95, 0.6, 0.35), Color(0.5, 0.7, 0.95)]
@@ -2201,7 +2343,7 @@ func _build_train() -> void:
 			for px in [-0.8, 0.8]:
 				for pz in [-1.5, 1.5]:
 					_cylinder(car, 0.06, 0.9, Vector3(px, 1.5, pz), Color(0.5, 0.4, 0.3))
-		for wx in [-0.7, 0.7]:
+		for wx in [-0.45, 0.45]:
 			for wz in [-1.25, 1.25]:
 				var wheel := _cylinder(car, 0.36, 0.14, Vector3(wx, 0.36, wz), Color(0.25, 0.25, 0.3))
 				wheel.rotation.z = PI / 2.0
@@ -2321,13 +2463,26 @@ func _build_one_loco_crossing(center: Vector3, angle: float) -> void:
 func _update_loco_crossing(delta: float) -> void:
 	# at every crossing, barriers come down and the lamps flash
 	# while any part of the locomotive train is passing it
+	# on the depot spur the train angle no longer means a ring
+	# position, so judge by the cars' real distance there;
+	# otherwise the north crossing before the depot would ring
+	# the whole time the train is inside the garage
+	var on_ring := _loco_depot_state == "ring" \
+		or (_loco_depot_state == "returning" and _loco_route_q < 0.0) \
+		or (_loco_depot_state == "leaving" and _loco_route_q <= -8.16)
 	for crossing in _loco_crossings:
 		var active := false
-		for i in 3:
-			var a := fmod(_train_angle - float(i) * 0.17
-				- float(crossing["angle"]) + PI, TAU) - PI
-			if a > -0.65 and a < 0.45:
-				active = true
+		if on_ring:
+			for i in 3:
+				var a := fmod(_train_angle - float(i) * 0.17
+					- float(crossing["angle"]) + PI, TAU) - PI
+				if a > -0.65 and a < 0.45:
+					active = true
+		else:
+			var cpos := _loco_point(float(crossing["angle"]), 24.0)
+			for car in _train_cars:
+				if car.position.distance_to(cpos) < 7.0:
+					active = true
 		crossing["active"] = active
 		crossing["t"] = move_toward(float(crossing["t"]),
 			1.0 if active else 0.0, delta * 1.4)
@@ -2340,20 +2495,537 @@ func _update_loco_crossing(delta: float) -> void:
 	if not _loco_crossings.is_empty():
 		_loco_crossing_active = bool(_loco_crossings[0]["active"])
 		_loco_crossing_t = float(_loco_crossings[0]["t"])
+	# crossing bell: while a crossing is active and the player is
+	# near it, ring カンカン alternating two tones; louder up close,
+	# silent far away so it does not ring over the whole park
+	_loco_bell_timer -= delta
+	var nearest := 9999.0
+	for crossing in _loco_crossings:
+		if _player == null:
+			break
+		if bool(crossing["active"]):
+			var cpos := _loco_point(float(crossing["angle"]), 24.0)
+			nearest = minf(nearest,
+				_player.position.distance_to(cpos))
+	if nearest < 55.0 and _loco_bell_timer <= 0.0 \
+			and not _loco_disaster_stopped \
+			and _loco_depot_state != "depot":
+		_loco_bell_timer = 0.55
+		_loco_bell_hi = not _loco_bell_hi
+		_loco_bell_count += 1
+		var vol := lerpf(-4.0, -20.0, clampf(nearest / 55.0, 0.0, 1.0))
+		_play_sfx("bell_hi" if _loco_bell_hi else "bell_lo", vol)
+
+
+func _loco_angle_diff(a: float, b: float) -> float:
+	return absf(fmod(a - b + PI, TAU) - PI)
+
+
+func _loco_point(angle: float, radius: float) -> Vector3:
+	return Vector3(sin(angle) * radius, 0,
+		18.0 + cos(angle) * radius)
+
+
+func _loco_barriers_down(angle: float) -> bool:
+	for crossing in _loco_crossings:
+		if _loco_angle_diff(float(crossing["angle"]), angle) < 0.01:
+			return bool(crossing["active"])
+	return false
+
+
+func _loco_effective_goal(pos: Vector3, goal: Vector3) -> Vector3:
+	# The fences around the locomotive ring bind everyone on foot,
+	# not just the player: guests, staff, Kenta and the friends may
+	# only cross the ring at one of the six level crossings, and
+	# they wait before the fence while its barriers are down.
+	# Returns the goal itself when the straight way is legal, an
+	# intermediate crossing/arc point when it is not, or pos itself
+	# when the walker should wait for the locomotive to pass.
+	var p := Vector2(pos.x, pos.z - 18.0)
+	var g := Vector2(goal.x, goal.z - 18.0)
+	var rp := p.length()
+	var rg := g.length()
+	if rp < 21.7 and rg < 21.7:
+		return goal  # both inside the inner fence
+	var seg := g - p
+	var seg_len2 := seg.length_squared()
+	if seg_len2 < 0.001:
+		return goal
+	var t_closest := clampf(-p.dot(seg) / seg_len2, 0.0, 1.0)
+	if (p + seg * t_closest).length() >= 26.3:
+		return goal  # the straight way never reaches the outer fence
+	# where does the straight way cross the middle of the ring?
+	var cross_angle := 999.0
+	var b := 2.0 * p.dot(seg)
+	var c := p.length_squared() - 576.0
+	var disc := b * b - 4.0 * seg_len2 * c
+	if disc >= 0.0:
+		var sq := sqrt(disc)
+		for tt in [(-b - sq) / (2.0 * seg_len2),
+				(-b + sq) / (2.0 * seg_len2)]:
+			if tt >= 0.0 and tt <= 1.0:
+				var pt: Vector2 = p + seg * float(tt)
+				cross_angle = atan2(pt.x, pt.y)
+				break
+	if cross_angle < 900.0:
+		for ca in LOCO_CROSSING_ANGLES:
+			if _loco_angle_diff(cross_angle, ca) < 0.11:
+				# through the gap: wait before the fence while
+				# the barriers are down, unless already inside
+				# the crossing band (then clear it)
+				var near_gap := _loco_angle_diff(
+					atan2(p.x, p.y), ca) < 0.35
+				if _loco_barriers_down(ca) and near_gap \
+						and ((rp > 17.0 and rp < 21.7) \
+						or (rp > 26.3 and rp < 31.0)):
+					return pos
+				return goal
+	if rp >= 21.7 and rp <= 26.3:
+		# inside the fenced band: leave through the nearest gap
+		var my_angle := atan2(p.x, p.y)
+		var best := 0.0
+		var best_d := 999.0
+		for ca in LOCO_CROSSING_ANGLES:
+			var d := _loco_angle_diff(my_angle, ca)
+			if d < best_d:
+				best_d = d
+				best = ca
+		if best_d < 0.16:
+			# in the gap corridor: keep going radially out/in
+			return _loco_point(best, 28.5 if rg > 26.3 else 19.5)
+		return _loco_point(best, 24.0)
+	if rp < 21.7 and rg > 26.3:
+		# inside to outside: via the crossing that costs least
+		var best_ca := 0.0
+		var best_cost := 1e9
+		for ca in LOCO_CROSSING_ANGLES:
+			var cost := pos.distance_to(_loco_point(ca, 19.5)) \
+				+ _loco_point(ca, 28.5).distance_to(goal)
+			if cost < best_cost:
+				best_cost = cost
+				best_ca = ca
+		if pos.distance_to(_loco_point(best_ca, 19.5)) > 1.6 \
+				and not (rp > 18.0 and _loco_angle_diff(
+					atan2(p.x, p.y), best_ca) < 0.2):
+			return _loco_point(best_ca, 19.5)
+		if _loco_barriers_down(best_ca):
+			return pos  # wait at the inner approach
+		return _loco_point(best_ca, 28.5)
+	if rp > 26.3 and rg < 21.7:
+		# outside to inside: the same, mirrored
+		var best_ca2 := 0.0
+		var best_cost2 := 1e9
+		for ca in LOCO_CROSSING_ANGLES:
+			var cost := pos.distance_to(_loco_point(ca, 28.5)) \
+				+ _loco_point(ca, 19.5).distance_to(goal)
+			if cost < best_cost2:
+				best_cost2 = cost
+				best_ca2 = ca
+		if pos.distance_to(_loco_point(best_ca2, 28.5)) > 1.6 \
+				and not (rp < 30.0 and _loco_angle_diff(
+					atan2(p.x, p.y), best_ca2) < 0.2):
+			return _loco_point(best_ca2, 28.5)
+		if _loco_barriers_down(best_ca2):
+			return pos  # wait at the outer approach
+		return _loco_point(best_ca2, 19.5)
+	if rp > 26.3 and rg > 26.3:
+		# outside to outside, but the straight way cuts across the
+		# ring: walk around the outside of the fence instead
+		var a_from := atan2(p.x, p.y)
+		var diff := fmod(atan2(g.x, g.y) - a_from + PI, TAU) - PI
+		return _loco_point(a_from + clampf(diff, -0.35, 0.35), 28.5)
+	return goal
+
+
+func _loco_dir(pos: Vector3, goal: Vector3,
+		root: Node3D = null) -> Vector3:
+	# walking direction that obeys the locomotive fences (and the
+	# fountain); Vector3.ZERO means wait for the barriers to rise
+	var eff := _loco_effective_goal(pos, goal)
+	var d := eff - pos
+	d.y = 0.0
+	if d.length() < 0.05:
+		return Vector3.ZERO
+	return _steer_around_fountain(pos, d.normalized(), root)
+
+
+func _build_loco_depot() -> void:
+	# 🚂 機関車の車庫 north-west of the ring. A spur leaves the ring
+	# at the north crossing (where the locomotive already heads
+	# west), curves north-west and runs straight into the garage.
+	var p0 := Vector3(0, 0.12, -6)
+	var p1 := Vector3(-7, 0.12, -6)
+	var p2 := Vector3(-7, 0.12, -14.5)
+	var p3 := Vector3(-14, 0.12, -14.5)
+	_loco_spur_points.clear()
+	for i in 25:
+		var t := float(i) / 24.0
+		var u := 1.0 - t
+		_loco_spur_points.append(
+			u * u * u * p0 + 3.0 * u * u * t * p1
+			+ 3.0 * u * t * t * p2 + t * t * t * p3)
+	for straight_x in [-17.0, -20.0, -24.5]:
+		_loco_spur_points.append(Vector3(straight_x, 0.12, -14.5))
+	_loco_spur_lengths.clear()
+	_loco_spur_total = 0.0
+	for i in _loco_spur_points.size():
+		if i > 0:
+			_loco_spur_total += _loco_spur_points[i].distance_to(
+				_loco_spur_points[i - 1])
+		_loco_spur_lengths.append(_loco_spur_total)
+	# spur track: sleepers and two rails following the curve
+	var spur_d := 0.0
+	while spur_d <= _loco_spur_total:
+		var pose := _loco_spur_sample(spur_d)
+		var pos: Vector3 = pose[0]
+		var tangent: Vector3 = pose[1]
+		var sleeper := _box(self, Vector3(0.42, 0.1, 1.5),
+			pos + Vector3(0, -0.02, 0), Color(0.58, 0.44, 0.3))
+		sleeper.rotation.y = atan2(-tangent.z, tangent.x)
+		spur_d += 0.9
+	for i in range(1, _loco_spur_points.size()):
+		var a := _loco_spur_points[i - 1]
+		var b := _loco_spur_points[i]
+		var tangent := (b - a).normalized()
+		var side := Vector3(-tangent.z, 0, tangent.x)
+		for rail_side in [-0.45, 0.45]:
+			var rail := _box(self,
+				Vector3(a.distance_to(b) + 0.08, 0.1, 0.12),
+				(a + b) * 0.5 + side * rail_side + Vector3(0, 0.06, 0),
+				Color(0.6, 0.62, 0.68))
+			rail.rotation.y = atan2(-tangent.z, tangent.x)
+	# safety fences along the spur outside the garage, so the
+	# closing-time run into the depot is fenced like the ring
+	var fence_d := 4.0
+	while fence_d < _loco_spur_total - 11.0:
+		var pose := _loco_spur_sample(fence_d)
+		var pos: Vector3 = pose[0]
+		var tangent: Vector3 = pose[1]
+		var side := Vector3(-tangent.z, 0, tangent.x)
+		for fence_side in [-2.25, 2.25]:
+			var panel := _solid_box(
+				pos + side * fence_side + Vector3(0, 0.75, 0),
+				Vector3(1.05, 1.5, 0.1), Color(0.32, 0.58, 0.4, 0.55))
+			panel.rotation.y = atan2(-tangent.z, tangent.x)
+			_loco_fence_panels.append(panel)
+		fence_d += 1.05
+	# the garage itself: long enough for the locomotive and both cars
+	var root := Node3D.new()
+	root.position = Vector3(-21, 0, -14.5)
+	add_child(root)
+	_loco_depot = root
+	var wall := Color(0.72, 0.62, 0.5)
+	var trim := Color(0.35, 0.6, 0.4)
+	_solid_box(Vector3(0, 0.05, 0), Vector3(15, 0.1, 7.4),
+		Color(0.78, 0.79, 0.8), root)
+	_solid_box(Vector3(-7.2, 2.2, 0), Vector3(0.4, 4.4, 6.8), wall, root)
+	for side_z in [-3.2, 3.2]:
+		_solid_box(Vector3(0, 2.2, side_z), Vector3(14.4, 4.4, 0.4),
+			wall, root)
+		for win_x in [-4.5, 0.0, 4.5]:
+			_box(root, Vector3(2.0, 1.2, 0.1),
+				Vector3(win_x, 3.0, side_z + signf(side_z) * 0.24),
+				Color(0.75, 0.9, 0.98), true)
+	# east front wall either side of the doorway, with a lintel above
+	for front_z in [-2.45, 2.45]:
+		_solid_box(Vector3(7.2, 2.2, front_z), Vector3(0.4, 4.4, 1.9),
+			wall, root)
+	_solid_box(Vector3(7.2, 3.95, 0), Vector3(0.4, 0.9, 3.2), wall, root)
+	_box(root, Vector3(15.4, 0.45, 7.8), Vector3(0, 4.65, 0), trim)
+	_box(root, Vector3(15.4, 0.35, 0.5), Vector3(0, 4.35, -3.55), trim)
+	_box(root, Vector3(15.4, 0.35, 0.5), Vector3(0, 4.35, 3.55), trim)
+	_flat_sign("🚂 機関車の車庫", Vector3(7.48, 4.0, 0), trim, root, 0.72,
+		PI / 2.0)
+	_flat_sign("🚂 機関車の車庫", Vector3(0, 4.0, 3.48), trim, root, 0.72, 0.0)
+	# shutter door that rolls up for the train and down behind it
+	_loco_depot_door = Node3D.new()
+	_loco_depot_door.position = Vector3(7.15, 0, 0)
+	root.add_child(_loco_depot_door)
+	_solid_box(Vector3(0, 1.7, 0), Vector3(0.18, 3.4, 3.2),
+		Color(0.55, 0.62, 0.68), _loco_depot_door)
+	for stripe_y in [0.7, 1.5, 2.3, 3.1]:
+		_box(_loco_depot_door, Vector3(0.06, 0.16, 3.2),
+			Vector3(0.12, stripe_y, 0), Color(0.42, 0.48, 0.54))
+	# inside: shelves, coal, tools and a warm light for the night
+	for shelf_z in [-2.65, 2.65]:
+		_box(root, Vector3(8.0, 0.16, 0.7), Vector3(-2, 1.5, shelf_z),
+			Color(0.62, 0.42, 0.26))
+		for i in 5:
+			_box(root, Vector3(0.8, 0.65, 0.55),
+				Vector3(-5.2 + float(i) * 1.6, 1.9, shelf_z),
+				[Color(0.9, 0.5, 0.35), Color(0.45, 0.65, 0.9),
+				Color(0.95, 0.8, 0.35)][i % 3])
+	_sphere(root, 1.15, Vector3(-5.8, 0.45, 2.35), Color(0.16, 0.16, 0.18),
+		Vector3(1.25, 0.62, 1.0))
+	_cylinder(root, 0.55, 1.7, Vector3(5.9, 0.85, -2.45),
+		Color(0.45, 0.65, 0.85))
+	_box(root, Vector3(3.2, 0.12, 1.0), Vector3(0, 4.25, 0),
+		Color(1.0, 0.92, 0.7), true)
+	var depot_light := OmniLight3D.new()
+	depot_light.position = Vector3(0, 3.7, 0)
+	depot_light.light_color = Color(1.0, 0.9, 0.72)
+	depot_light.light_energy = 0.8
+	depot_light.omni_range = 12.0
+	depot_light.shadow_enabled = false
+	root.add_child(depot_light)
+	_ground_sign("🚂 機関車の車庫", Vector3(-10.5, 0, -10.8), trim, 0.58)
+
+
+func _loco_spur_sample(distance: float) -> Array:
+	var d := clampf(distance, 0.0, _loco_spur_total)
+	for i in range(1, _loco_spur_points.size()):
+		if d <= _loco_spur_lengths[i] or i == _loco_spur_points.size() - 1:
+			var seg_len := maxf(_loco_spur_lengths[i]
+				- _loco_spur_lengths[i - 1], 0.001)
+			var t := clampf((d - _loco_spur_lengths[i - 1]) / seg_len,
+				0.0, 1.0)
+			var pos := _loco_spur_points[i - 1].lerp(
+				_loco_spur_points[i], t)
+			var tangent := (_loco_spur_points[i]
+				- _loco_spur_points[i - 1]).normalized()
+			return [pos, tangent]
+	return [_loco_spur_points[-1], Vector3(-1, 0, 0)]
+
+
+func _loco_car_pose(route_q: float) -> Array:
+	# route_q is metres along the combined ring + spur path from
+	# the north junction: negative is still on the ring, positive
+	# is on the spur into the garage
+	if route_q < 0.0:
+		var a := PI + route_q / 24.0
+		return [Vector3(sin(a) * 24.0, 0.12, 18 + cos(a) * 24.0),
+			a - PI / 2.0]
+	var pose := _loco_spur_sample(route_q)
+	var tangent: Vector3 = pose[1]
+	return [pose[0], atan2(-tangent.x, -tangent.z)]
+
+
+func _start_loco_return() -> void:
+	if _loco_derailed:
+		return
+	if _loco_depot_state == "depot" or _loco_depot_state == "returning":
+		return
+	if _loco_depot_state == "ring":
+		var forward := fmod(PI - fmod(_train_angle, TAU) + TAU, TAU)
+		_loco_route_q = -forward * 24.0
+	_loco_depot_state = "returning"
+	_loco_depot_announced = false
+	_loco_return_derailed = false
+	_loco_return_for_rain = _loco_rain_suspended \
+		and not _closing and not _closed
+
+
+func _start_loco_leaving() -> void:
+	if _loco_depot_state != "depot":
+		return
+	_loco_depot_state = "leaving"
+	_loco_route_q = _loco_spur_total
+	_show_prompt("🚂 園内汽車が車庫を出発します", 4.0)
+	_play_sfx("depart", -6.0)
+
+
+func _loco_rain_too_strong() -> bool:
+	return _weather in ["heavy", "thunder", "disaster"]
+
+
+func _resume_loco_after_rain() -> void:
+	if _closing or _closed or _loco_derailed:
+		return
+	if _loco_depot_state == "depot":
+		_start_loco_leaving()
+	elif _loco_depot_state == "returning":
+		_loco_depot_state = "leaving"
+		_show_prompt("🚂 園内汽車が車庫を出発します", 4.0)
+		_play_sfx("depart", -6.0)
+
+
+func _loco_depot_occupied() -> bool:
+	# the garage interior and its doorway: anyone in here must
+	# never be shut in by the shutter
+	var spots: Array[Vector3] = []
+	if _player != null:
+		spots.append(_player.global_position)
+	if _kenta.has("root"):
+		spots.append((_kenta["root"] as Node3D).global_position)
+	for friend in _friends:
+		if friend.has("root"):
+			spots.append((friend["root"] as Node3D).global_position)
+	if _muse_following and _muse_home_char != null:
+		spots.append(_muse_home_char.global_position)
+	for p in spots:
+		if p.x > -28.5 and p.x < -12.5 and p.z > -18.0 \
+				and p.z < -11.0 and p.y < 3.0:
+			return true
+	return false
+
+
+func _start_loco_derailment() -> void:
+	if _loco_derailed or _loco_depot_state not in ["ring", "returning"]:
+		return
+	_loco_derailed = true
+	_loco_derail_timer = 45.0
+	_loco_trial_run = false
+	if _state == "ride" and _ride_kind == "train":
+		_finish_ride()
+	_bus_chat_queue.append(
+		"💬 ❌ 園内の汽車がポイントの線路で脱線しました。点検員が作業をやっています")
+	_play_sfx("alert", -6.0)
+
+
+func _finish_loco_derailment() -> void:
+	_loco_derailed = false
+	_loco_derail_cooldown = _rng.randf_range(45.0, 75.0)
+	_loco_derail_point_passes = 0
+	if not _quake_inspector.is_empty() \
+			and String(_quake_inspector.get("bus_state", "")) == "" \
+			and _quake_stage == "":
+		(_quake_inspector["root"] as Node3D).position = \
+			_quake_inspector["home"]
+		(_quake_inspector["sign"] as Label3D).text = "🔍 点検係"
+		(_quake_inspector["arm_l"] as Node3D).rotation.x = 0.0
+		(_quake_inspector["arm_r"] as Node3D).rotation.x = 0.0
+	_bus_chat_queue.append(
+		"💬 🔍 脱線が直りました。脱線点検のためただいまより乗れなくなりました。試運転を開始します")
+	_play_sfx("chime", -6.0)
+	if _closing or _closed or _loco_rain_suspended \
+			or (_loco_depot_state == "returning" \
+				and not _loco_return_for_rain):
+		if _loco_depot_state in ["ring", "leaving"]:
+			_start_loco_return()
+		# already returning: carry on into the depot without
+		# derailing a second time on the same return journey
+	else:
+		_loco_trial_run = true
+		_loco_trial_angle_left = TAU
+		if _loco_depot_state == "returning":
+			# the rain eased during the repair: back out to
+			# the ring and make the empty trial lap there
+			_loco_depot_state = "leaving"
+
+
+func _update_loco_depot(delta: float, power: float) -> void:
+	# door: opens as the train approaches / before it leaves,
+	# rolls down behind it once it is inside for the night, but
+	# stays open while the player or a companion is inside the
+	# garage or standing in the doorway
+	var door_target := 0.0
+	if _loco_depot_occupied():
+		door_target = 1.0
+	elif _loco_depot_state == "leaving":
+		door_target = 1.0
+	elif _loco_depot_state == "returning" \
+			and _loco_route_q > _loco_spur_total - 19.0:
+		door_target = 1.0
+	_loco_depot_door_amount = move_toward(_loco_depot_door_amount,
+		door_target, delta * 0.55)
+	if _loco_depot_door != null:
+		_loco_depot_door.position.y = _loco_depot_door_amount * 3.25
+	if _loco_derailed:
+		_loco_derail_timer -= delta
+		_update_train()
+		if _loco_derail_timer <= 0.0:
+			_finish_loco_derailment()
+			_update_train()
+		return
+	if _loco_disaster_stopped:
+		# disaster rain: the locomotive stops dead where it is
+		_update_train()
+		return
+	match _loco_depot_state:
+		"ring":
+			var prev_angle := _train_angle
+			_train_angle += delta * 0.22 * power
+			if _loco_trial_run:
+				_loco_trial_angle_left -= delta * 0.22 * power
+				if _loco_trial_angle_left <= 0.0:
+					_loco_trial_run = false
+					_bus_chat_queue.append(
+						"💬 ✅ 脱線点検が終わりました。正常運転に戻ります")
+					_play_sfx("chime", -6.0)
+			elif not _closing and not _closed \
+					and not _loco_rain_suspended and power > 0.0:
+				_loco_derail_cooldown -= delta
+				# derailments only happen at the point where the
+				# depot spur leaves the ring (angle PI, north side),
+				# never on the plain curve
+				var passed_point := floorf((prev_angle - PI) / TAU) \
+					< floorf((_train_angle - PI) / TAU)
+				if _loco_derail_cooldown <= 0.0 and passed_point:
+					# the first eligible pass usually derails and
+					# the second always does, so it keeps happening
+					# instead of only once in a long while
+					_loco_derail_point_passes += 1
+					var chance: float = [0.6, 1.0][mini(
+						_loco_derail_point_passes - 1, 1)]
+					if _rng.randf() < chance:
+						_start_loco_derailment()
+		"returning":
+			var prev_route_q := _loco_route_q
+			var remaining := _loco_spur_total - _loco_route_q
+			var speed := clampf(remaining * 0.45, 1.3, 5.6)
+			_loco_route_q = minf(_loco_route_q + speed * delta,
+				_loco_spur_total)
+			_train_angle = PI + _loco_route_q / 24.0
+			if prev_route_q < 0.0 and _loco_route_q >= 0.0 \
+					and not _loco_return_derailed:
+				# returning to the depot crosses the same point:
+				# it derails there every return journey, then
+				# carries on into the depot after the repair
+				_loco_route_q = 0.0
+				_train_angle = PI
+				_loco_return_derailed = true
+				_start_loco_derailment()
+			elif not _loco_depot_announced and _loco_route_q >= 0.0:
+				_loco_depot_announced = true
+				_show_prompt("🚂 園内汽車は機関車の車庫へ戻ります", 5.0)
+				_play_sfx("depart", -8.0)
+			if _loco_route_q >= _loco_spur_total:
+				_loco_depot_state = "depot"
+				_show_prompt("🚂 園内汽車が車庫に入りました。おやすみなさい", 5.0)
+				_play_sfx("chime", -6.0)
+		"leaving":
+			if _loco_depot_door_amount > 0.85:
+				var travelled := _loco_spur_total - _loco_route_q
+				var speed := clampf(1.6 + travelled * 0.35, 1.6, 5.3)
+				_loco_route_q -= speed * delta
+				_train_angle = PI + _loco_route_q / 24.0
+				if _loco_route_q <= -8.16:
+					_train_angle = PI + _loco_route_q / 24.0
+					_loco_depot_state = "ring"
+		"depot":
+			pass
+	_update_train()
 
 
 func _update_train() -> void:
 	for i in _train_cars.size():
-		var a := _train_angle - float(i) * 0.17
-		var pos := Vector3(sin(a) * 24.0, 0.12, 18 + cos(a) * 24.0)
-		_train_cars[i].position = pos
-		_train_cars[i].rotation.y = a - PI / 2.0
+		if _loco_depot_state == "ring":
+			var a := _train_angle - float(i) * 0.17
+			var radius := 24.75 if _loco_derailed else 24.0
+			_train_cars[i].position = Vector3(sin(a) * radius,
+				0.18 if _loco_derailed else 0.24,
+				18 + cos(a) * radius)
+			_train_cars[i].rotation = Vector3(0, a - PI / 2.0,
+				0.18 if _loco_derailed else 0.0)
+		else:
+			var pose := _loco_car_pose(
+				_loco_route_q - float(i) * 4.08)
+			var car_pos: Vector3 = pose[0]
+			car_pos.y = 0.18 if _loco_derailed else 0.24
+			if _loco_derailed:
+				var outward := Vector3(car_pos.x, 0,
+					car_pos.z - 18.0).normalized()
+				car_pos += outward * 0.75
+			_train_cars[i].position = car_pos
+			_train_cars[i].rotation = Vector3(0, pose[1],
+				0.18 if _loco_derailed else 0.0)
 	for steam in _train_steam:
 		var t := fmod(_elapsed * 0.45 + float(steam["phase"]), 1.0)
 		var puff := steam["node"] as Node3D
 		puff.position = Vector3(sin(t * 5.0) * 0.15, 2.55 + t * 1.7,
 			-1.25 + t * 0.7)
 		puff.scale = Vector3.ONE * (0.7 + t * 1.3)
+		puff.visible = _loco_depot_state != "depot" and not _loco_derailed
 
 
 # ---------------------------------------------------------------- railway
@@ -2387,7 +3059,8 @@ func _build_big_plaza() -> void:
 		_box(self, Vector3(3.9, 1.1, 0.5), Vector3(t, 0.55, 1033), Color(0.3, 0.58, 0.34))
 	for i in 15:
 		var t := 976.0 + i * 4.0
-		_box(self, Vector3(0.5, 1.1, 3.9), Vector3(-67, 0.55, t), Color(0.3, 0.58, 0.34))
+		if t < 998.0 or t > 1010.0:
+			_box(self, Vector3(0.5, 1.1, 3.9), Vector3(-67, 0.55, t), Color(0.3, 0.58, 0.34))
 		if t < 998.0 or t > 1010.0:
 			_box(self, Vector3(0.5, 1.1, 3.9), Vector3(-9, 0.55, t), Color(0.3, 0.58, 0.34))
 	# jungle gym dome in the middle
@@ -3927,6 +4600,7 @@ func _build_mansion() -> void:
 		"leg_r": parts["leg_r"], "target": Vector3(-34, 0, 1969),
 		"phase": 0.0, "wait": 0.0}
 	_build_kenta_home()
+	_build_muse_home()
 
 
 func _build_kenta_home() -> void:
@@ -4042,6 +4716,459 @@ func _toggle_kenta_home() -> bool:
 	_show_prompt("🛗 エレベーターで11かいへ。健太の家に着きました！", 4.5)
 	_play_sfx("chime", -6.0)
 	return true
+
+
+func _build_muse_home() -> void:
+	# Muse's flat on the 10th floor (floor level 27m), same shape
+	# as the holiday Muse; the player can visit and play together
+	# west entrance door and sign on the mansion north face
+	_box(self, Vector3(2.6, 2.8, 0.15), Vector3(-34.5, 1.4, 1971.9),
+		Color(0.55, 0.8, 0.95), true)
+	_ground_sign("🛗 10かい ミューズさん", Vector3(-34.5, 0, 1969),
+		Color(0.2, 0.5, 0.9), 0.65)
+	_muse_room = Node3D.new()
+	_muse_room.position = Vector3(-30, 27, 1978)
+	add_child(_muse_room)
+	var room := _muse_room
+	_solid_box(Vector3(0, -0.1, 0), Vector3(12, 0.2, 8),
+		Color(0.92, 0.85, 0.72), room)
+	_box(room, Vector3(12, 0.2, 8), Vector3(0, 3.1, 0),
+		Color(0.97, 0.95, 0.92))
+	_solid_box(Vector3(0, 1.5, 4), Vector3(12, 3, 0.3),
+		Color(0.95, 0.91, 0.84), room)
+	_solid_box(Vector3(-6, 1.5, 0), Vector3(0.3, 3, 8),
+		Color(0.95, 0.91, 0.84), room)
+	_solid_box(Vector3(6, 1.5, 0), Vector3(0.3, 3, 8),
+		Color(0.95, 0.91, 0.84), room)
+	_solid_box(Vector3(-4.5, 1.5, -4), Vector3(3, 3, 0.3),
+		Color(0.95, 0.91, 0.84), room)
+	_solid_box(Vector3(4.5, 1.5, -4), Vector3(3, 3, 0.3),
+		Color(0.95, 0.91, 0.84), room)
+	_solid_box(Vector3(0, 2.75, -4), Vector3(6, 0.5, 0.3),
+		Color(0.95, 0.91, 0.84), room)
+	_box(room, Vector3(6, 2.5, 0.08), Vector3(0, 1.25, -4),
+		Color(0.75, 0.88, 0.98, 0.35))
+	_solid_box(Vector3(0, -0.1, -5.7), Vector3(10, 0.2, 3.4),
+		Color(0.85, 0.82, 0.78), room)
+	_solid_box(Vector3(0, 0.55, -7.3), Vector3(10, 1.1, 0.15),
+		Color(0.6, 0.68, 0.75), room)
+	_solid_box(Vector3(-5, 0.55, -5.7), Vector3(0.15, 1.1, 3.4),
+		Color(0.6, 0.68, 0.75), room)
+	_solid_box(Vector3(5, 0.55, -5.7), Vector3(0.15, 1.1, 3.4),
+		Color(0.6, 0.68, 0.75), room)
+	_sign("ミューズさんのへや（10かい）", Vector3(-2.5, 2.65, 3.75),
+		Color(0.2, 0.5, 0.9), room, 0.45)
+	_sign("🛗 E/Yで1かいへ", Vector3(4.4, 2.5, 3.75),
+		Color(0.35, 0.5, 0.75), room, 0.4)
+	# sofa, rug, table with cake
+	_solid_box(Vector3(-3.8, 0.45, 1.2), Vector3(3.2, 0.9, 1.2),
+		Color(0.55, 0.78, 0.95), room)
+	_solid_box(Vector3(-3.8, 0.95, 1.75), Vector3(3.2, 1.1, 0.35),
+		Color(0.48, 0.7, 0.9), room)
+	_box(room, Vector3(4.2, 0.06, 3.0), Vector3(-1.5, 0.03, 0.2),
+		Color(0.75, 0.88, 0.98))
+	_solid_box(Vector3(-1.5, 0.72, 0.2), Vector3(2.0, 0.12, 1.3),
+		Color(0.78, 0.6, 0.42), room)
+	for dx in [-0.8, 0.8]:
+		for dz in [-0.45, 0.45]:
+			_box(room, Vector3(0.12, 0.72, 0.12),
+				Vector3(-1.5 + dx, 0.36, 0.2 + dz), Color(0.62, 0.47, 0.32))
+	_muse_home_cake = Node3D.new()
+	_muse_home_cake.position = Vector3(-1.5, 0.85, 0.2)
+	room.add_child(_muse_home_cake)
+	_cylinder(_muse_home_cake, 0.42, 0.3, Vector3.ZERO,
+		Color(0.98, 0.9, 0.82))
+	_cylinder(_muse_home_cake, 0.43, 0.1, Vector3(0, 0.18, 0),
+		Color(0.98, 0.65, 0.75))
+	_sphere(_muse_home_cake, 0.13, Vector3(0, 0.32, 0),
+		Color(0.9, 0.25, 0.3))
+	# model-train layout table on the east side
+	_solid_box(Vector3(3.4, 0.72, -1.2), Vector3(3.6, 0.12, 2.4),
+		Color(0.55, 0.75, 0.55), room)
+	for dx in [-1.6, 1.6]:
+		for dz in [-1.0, 1.0]:
+			_box(room, Vector3(0.14, 0.72, 0.14),
+				Vector3(3.4 + dx, 0.36, -1.2 + dz), Color(0.5, 0.42, 0.34))
+	for i in 20:
+		var a := TAU * float(i) / 20.0
+		var tie := _box(room, Vector3(0.34, 0.04, 0.12),
+			Vector3(3.4 + cos(a) * 1.35, 0.8, -1.2 + sin(a) * 0.8),
+			Color(0.45, 0.38, 0.3))
+		tie.rotation.y = -a
+	_muse_toy_train = Node3D.new()
+	_muse_toy_train.position = Vector3(4.75, 0.95, -1.2)
+	room.add_child(_muse_toy_train)
+	_box(_muse_toy_train, Vector3(0.72, 0.34, 0.34), Vector3.ZERO,
+		Color(0.35, 0.65, 0.4))
+	_box(_muse_toy_train, Vector3(0.72, 0.13, 0.36), Vector3(0, -0.06, 0),
+		Color(0.95, 0.55, 0.25))
+	_box(_muse_toy_train, Vector3(0.5, 0.28, 0.32), Vector3(-0.68, -0.03, 0),
+		Color(0.9, 0.45, 0.35))
+	# bed, bookshelf, desk
+	_solid_box(Vector3(-4.2, 0.4, 3.0), Vector3(3.0, 0.8, 1.5),
+		Color(0.7, 0.85, 0.98), room)
+	_box(room, Vector3(0.9, 0.25, 1.1), Vector3(-5.3, 0.9, 3.0),
+		Color(0.98, 0.97, 0.95))
+	_solid_box(Vector3(5.2, 1.1, 2.8), Vector3(1.2, 2.2, 0.6),
+		Color(0.62, 0.45, 0.32), room)
+	for i in 4:
+		_box(room, Vector3(0.9, 0.35, 0.45), Vector3(5.2, 0.45 + i * 0.5, 2.45),
+			[Color(0.9, 0.45, 0.4), Color(0.45, 0.65, 0.9),
+			Color(0.55, 0.8, 0.55), Color(0.95, 0.8, 0.4)][i])
+	# Muse, same shape as the holiday Muse, waiting in the room
+	var parts := _build_character(room, Color(0.45, 0.75, 0.95),
+		Color(0.3, 0.35, 0.6), true)
+	_muse_home_char = parts["root"]
+	_muse_umbrella = _make_umbrella(_muse_home_char,
+		Color(0.45, 0.75, 0.95))
+	_muse_home_char.position = Vector3(0.8, 0, 1.6)
+	_muse_home_char.rotation.y = PI
+	_sign("ミューズさん", Vector3(0, 2.35, 0),
+		Color(0.2, 0.5, 0.9), _muse_home_char, 0.75)
+	_muse_home_speech = _sign("あそびに来てくれたの？ うれしい！",
+		Vector3(0, 2.95, 0), Color(0.9, 0.4, 0.6), _muse_home_char, 0.6)
+	_muse_ball = Node3D.new()
+	add_child(_muse_ball)
+	_sphere(_muse_ball, 0.24, Vector3.ZERO, Color(0.92, 0.35, 0.3))
+	_sphere(_muse_ball, 0.1, Vector3(0.14, 0.16, 0.1),
+		Color(0.98, 0.98, 0.96))
+	_muse_ball.position = Vector3(-29.2, 28.0, 1979.1)
+	_muse_ball.visible = false
+	_muse_room.visible = false
+
+
+func _toggle_muse_home() -> bool:
+	var p := _player.global_position
+	if _in_muse_home:
+		if p.distance_to(Vector3(-27.8, 27, 1981.5)) > 3.0:
+			return false
+		_in_muse_home = false
+		_muse_room.visible = false
+		_muse_ball_t = -1.0
+		_muse_train_on = false
+		if _mansion_body:
+			_mansion_body.collision_layer = 1
+			_mansion_body.collision_mask = 1
+		_player.global_position = Vector3(-34.5, 0.2, 1969.5)
+		_horiz = Vector3.ZERO
+		_vy = 0.0
+		_cam_snap = true
+		if _muse_following:
+			_muse_char_to_world(_player.global_position + Vector3(1.8, 0, 1.8))
+			_muse_home_speech.text = "入口や公園へ行こう！"
+			_show_prompt("🛗 1かいに降りました。ミューズさんと一緒です（近くでSキーで遊ぶ・Gでお別れ）", 5.0)
+		else:
+			_show_prompt("🛗 エレベーターで1かいに降りました", 3.5)
+		_play_sfx("chime", -6.0)
+		return true
+	if _state != "play":
+		return false
+	if p.x < -36.5 or p.x > -32.5 or p.z < 1967.5 or p.z > 1971.8:
+		return false
+	_in_muse_home = true
+	_muse_room.visible = true
+	if _muse_following:
+		_muse_following = false
+		_muse_zone = ""
+		_muse_call_pending = false
+		_muse_char_to_room()
+	if _mansion_body:
+		_mansion_body.collision_layer = 0
+		_mansion_body.collision_mask = 0
+	_player.global_position = Vector3(-27.8, 27.2, 1980.8)
+	_horiz = Vector3.ZERO
+	_vy = 0.0
+	_cam_snap = true
+	_muse_home_speech.text = "あそびに来てくれたの？ うれしい！"
+	_show_prompt("🛗 エレベーターで10かいへ。ミューズさんのへやに着きました！近くでSキーを押すと一緒に遊べます。Gキーで入口や公園へ一緒に行けます", 5.0)
+	_play_sfx("chime", -6.0)
+	return true
+
+
+func _muse_home_near() -> bool:
+	if _muse_home_char == null or _player == null:
+		return false
+	if not _in_muse_home and not _muse_following:
+		return false
+	return _player.global_position.distance_to(
+		_muse_home_char.global_position) <= 3.2
+
+
+func _muse_char_to_world(pos: Vector3) -> void:
+	if _muse_home_char.get_parent() != self:
+		_muse_home_char.get_parent().remove_child(_muse_home_char)
+		add_child(_muse_home_char)
+	_muse_home_char.position = pos
+	_muse_home_char.visible = true
+
+
+func _muse_char_to_room() -> void:
+	if _muse_home_char.get_parent() != _muse_room:
+		_muse_home_char.get_parent().remove_child(_muse_home_char)
+		_muse_room.add_child(_muse_home_char)
+	_muse_home_char.position = Vector3(0.8, 0, 1.6)
+	_muse_home_char.rotation.y = PI
+
+
+func _invite_muse() -> bool:
+	# G key: Muse leaves her 10th-floor room and follows the player
+	# to the entrance, the park and anywhere else; G again sends her home
+	if _in_muse_home and _muse_home_near() and not _muse_following:
+		_muse_following = true
+		_muse_play_timer = 0.0
+		_muse_home_speech.text = "一緒に行く！ 入口や公園へ行こう！"
+		_show_prompt("💖 ミューズさんが一緒に行きます。エレベーターで1かいへ降りましょう（Gでお別れ）", 5.0)
+		_play_sfx("chime", -6.0)
+		return true
+	if _muse_call_pending:
+		_muse_following = false
+		_muse_call_pending = false
+		_muse_zone = ""
+		_muse_char_to_room()
+		_muse_home_speech.text = "あそびに来てくれたの？ うれしい！"
+		_show_prompt("🏢 ミューズさんは10かいのおへやに帰りました", 4.0)
+		_play_sfx("chime", -6.0)
+		return true
+	if _muse_following and _muse_home_char != null \
+			and _player.global_position.distance_to(
+				_muse_home_char.global_position) <= 4.0:
+		_muse_following = false
+		_muse_zone = ""
+		_muse_char_to_room()
+		_muse_home_speech.text = "あそびに来てくれたの？ うれしい！"
+		_show_prompt("🏢 ミューズさんは10かいのおへやに帰りました", 4.0)
+		_play_sfx("chime", -6.0)
+		return true
+	return false
+
+
+func _call_muse() -> bool:
+	# A key: phone Muse. She leaves her 10th-floor room, comes to the
+	# player and follows along; in a bus she takes her reserved seat.
+	# A also moves the player left, so calling again while she is
+	# already here is held back for a few seconds instead of spamming
+	# the prompt on every leftward tap.
+	if _muse_home_char == null or _player == null:
+		return false
+	var in_bus := _vehicle_kind in ["bus", "route_bus"] or _in_bus_kind != ""
+	var dist := _player.global_position.distance_to(
+		_muse_home_char.global_position)
+	var already_here := _in_muse_home or _muse_call_pending \
+		or (_muse_following and dist <= 4.0)
+	if already_here and _muse_call_cooldown > 0.0:
+		return false
+	_muse_call_cooldown = 8.0
+	_muse_call_phone_t = 2.5
+	if _player_phone != null:
+		_player_phone.visible = true
+	if _in_muse_home:
+		_muse_call_pending = false
+		_muse_home_speech.text = "もしもし！一緒に行くよ。エレベーターで降りよう！" \
+			if _muse_following else "もしもし！ここにいるよ！"
+		_show_prompt("📞 ミューズさんに電話しました。一緒に出かけられます" \
+			if _muse_following else
+			"📞 ミューズさんに電話しました。Gキーで一緒に出かけられます", 4.0)
+		_play_sfx("chime", -6.0)
+		return true
+	if not in_bus and (_state != "play" or _vehicle_kind != "" \
+			or _sleeping or _in_bath):
+		# do not drop her onto a ride or into a train: she waits and
+		# comes as soon as the player is back on foot (or in a bus)
+		_muse_following = true
+		_muse_call_pending = true
+		_muse_play_timer = 0.0
+		_muse_home_speech.text = "もしもし！降りたらすぐ行くね！"
+		_show_prompt("📞 ミューズさんに電話しました。降りたら来てくれます", 4.0)
+		_play_sfx("chime", -6.0)
+		return true
+	if _muse_following and dist <= 4.0:
+		_muse_home_speech.text = "もしもし！ここにいるよ！"
+		_show_prompt("📞 ミューズさんに電話しました。ここにいます", 3.5)
+		_play_sfx("chime", -6.0)
+		return true
+	_muse_following = true
+	_muse_call_pending = false
+	_muse_play_timer = 0.0
+	_muse_zone = ""
+	_muse_char_to_world(_player.global_position + Vector3(1.8, 0, 1.8))
+	_update_muse_home(0.016)  # seats her in the bus / settles her zone
+	_muse_home_speech.text = "もしもし！電話ありがとう、バスに乗ったよ！" \
+		if in_bus else "もしもし！電話ありがとう、来たよ！"
+	_show_prompt("📞 ミューズさんに電話しました。7番席に来ました" \
+		if in_bus else
+		"📞 ミューズさんに電話しました。来てくれました", 4.5)
+	_play_sfx("chime", -6.0)
+	return true
+
+
+func _play_with_muse() -> bool:
+	if not _muse_home_near():
+		return false
+	_muse_play_timer = 2.2
+	var kind := _muse_play_i % 4
+	_muse_play_i += 1
+	match kind:
+		0:
+			var hands := ["✊ グー", "✌️ チョキ", "✋ パー"]
+			var mine := randi() % 3
+			var yours := randi() % 3
+			var result := "あいこ！"
+			if (mine + 1) % 3 == yours:
+				result = "ミューズさんの勝ち！"
+			elif (yours + 1) % 3 == mine:
+				result = "あなたの勝ち！"
+			_muse_home_speech.text = "じゃんけんぽん！ %s" % hands[mine]
+			_show_prompt("✊✌️✋ じゃんけん！ ミューズさんは%s、あなたは%s。%s" % [
+				hands[mine], hands[yours], result], 4.5)
+		1:
+			_muse_ball.visible = true
+			_muse_ball_t = 0.0
+			_muse_home_speech.text = "ボールいくよ！ キャッチしてね！"
+			_show_prompt("🔴 ミューズさんとボール遊び！ ボールが行ったり来たりします", 4.0)
+		2:
+			_muse_train_on = not _muse_train_on
+			_muse_home_speech.text = "電車模型、走らせるよ！" if _muse_train_on \
+				else "電車模型、止めたよ"
+			_show_prompt("🚃 ミューズさんと電車模型で遊んでいます" if _muse_train_on \
+				else "🚃 電車模型を止めました", 4.0)
+		_:
+			_muse_home_speech.text = "ケーキ、一緒に食べよう！🍰"
+			_show_prompt("🍰 ミューズさんとケーキを食べました。おいしい！", 4.0)
+	_play_sfx("chime", -8.0)
+	return true
+
+
+func _update_muse_home(delta: float) -> void:
+	if _muse_home_char == null:
+		return
+	_muse_call_cooldown = maxf(_muse_call_cooldown - delta, 0.0)
+	if _muse_call_phone_t > 0.0:
+		_muse_call_phone_t -= delta
+		if _muse_call_phone_t <= 0.0 and not _phone_visible \
+				and _player_phone != null:
+			_player_phone.visible = false
+	if _muse_call_pending:
+		if _in_muse_home:
+			_muse_call_pending = false
+		elif _vehicle_kind in ["bus", "route_bus"] or _in_bus_kind != "":
+			_muse_call_pending = false  # the bus branch below seats her
+		elif _state == "play" and _vehicle_kind == "" \
+				and not _sleeping and not _in_bath:
+			_muse_call_pending = false
+			_muse_play_timer = 2.2
+			_muse_char_to_world(
+				_player.global_position + Vector3(1.8, 0, 1.8))
+			_muse_home_speech.text = "電話ありがとう！来たよ！"
+			_show_prompt("📞 ミューズさんが来てくれました", 4.0)
+			_play_sfx("chime", -6.0)
+		else:
+			return  # still riding: she waits instead of appearing on it
+	if _muse_following and not _in_muse_home:
+		if _vehicle_kind in ["car", "bike"]:
+			# the car seats are taken by Kenta and the friends, so
+			# she waits where she is and comes once the player is
+			# back on foot, like phoning her from a train
+			if _muse_zone != "vehicle_wait":
+				_muse_zone = "vehicle_wait"
+				_muse_home_speech.text = "降りたら行くね！"
+			return
+		if _vehicle_kind in ["bus", "route_bus"] or _in_bus_kind != "":
+			var bus_node := _vehicle_node(
+				_vehicle_kind if _vehicle_kind != "" else _in_bus_kind)
+			if _muse_home_char.get_parent() != self:
+				_muse_char_to_world(bus_node.position)
+			_muse_home_char.position = bus_node.position \
+				+ bus_node.transform.basis * _bus_seat_position(BUS_MUSE_SEAT)
+			_muse_home_char.rotation.y = bus_node.rotation.y
+			if _muse_zone != "bus":
+				_muse_zone = "bus"
+				_muse_home_speech.text = "🚌 バスに乗ったよ！"
+			return
+		if _muse_zone == "bus":
+			_muse_zone = ""
+			_muse_home_speech.text = "バスを降りたよ！"
+		if _muse_home_char.get_parent() != self:
+			_muse_char_to_world(_player.global_position + Vector3(1.8, 0, 1.8))
+		var root := _muse_home_char
+		var to_p := _player.global_position - root.position
+		to_p.y = 0.0
+		var dist := to_p.length()
+		if dist > 28.0 or _state != "play":
+			root.position = _player.global_position + Vector3(1.8, 0, 1.8)
+		elif dist > 2.2:
+			var dir := _loco_dir(root.position, _player.global_position, root)
+			if dir != Vector3.ZERO:
+				root.position += dir * clampf(dist * 1.4, 2.0, 7.5) * delta
+				root.rotation.y = lerp_angle(root.rotation.y,
+					atan2(dir.x, dir.z), delta * 6.0)
+			root.position.y = move_toward(root.position.y,
+				_player.global_position.y, delta * 3.0)
+			root.position.y += absf(sin(_elapsed * 7.0)) * 0.04
+		else:
+			root.rotation.y = lerp_angle(root.rotation.y,
+				atan2(to_p.x, to_p.z), delta * 6.0)
+			root.position.y = _player.global_position.y \
+				+ absf(sin(_elapsed * 3.0)) * 0.05
+		var pp := _player.global_position
+		var zone := ""
+		if pp.x > 8.0 and pp.x < 28.0 and pp.z > 87.0 and pp.z < 107.0:
+			zone = "🚃 鉄道模型の店だ！"
+		elif pp.distance_to(Vector3(50, 0, 100)) < 26.0:
+			zone = "🚒 消防署だ！かっこいい！"
+		elif absf(pp.x) < 22.0 and pp.z > 38.0 and pp.z < 72.0:
+			zone = "🎡 入口に来たよ！"
+		elif Vector2(pp.x, pp.z - 18.0).length() < 34.0:
+			zone = "🎠 公園で遊ぼう！"
+		elif Vector2(pp.x + 38.0, pp.z - 1004.0).length() < 42.0:
+			zone = "🛝 ゆうえんちこうえんだ！"
+		elif pp.z > 1900.0:
+			zone = "🏘️ まちに来たよ！"
+		if zone != "" and zone != _muse_zone and _muse_play_timer <= 0.0:
+			_muse_home_speech.text = zone
+		_muse_zone = zone
+	if not _in_muse_home and not _muse_following:
+		return
+	var muse_pos := _muse_home_char.global_position
+	var to_player := _player.global_position - muse_pos
+	to_player.y = 0.0
+	if to_player.length() > 0.3:
+		_muse_home_char.rotation.y = atan2(to_player.x, to_player.z)
+	# the idle bounce is local to her room; outdoors the follow
+	# code above already set her height, and overwriting it here
+	# sank her to ground level on platforms and upper floors
+	if _in_muse_home:
+		if _muse_play_timer > 0.0:
+			_muse_home_char.position.y = absf(sin(_elapsed * 6.0)) * 0.14
+		else:
+			_muse_home_char.position.y = absf(sin(_elapsed * 2.0)) * 0.03
+	elif _muse_play_timer > 0.0:
+		_muse_home_char.position.y = _player.global_position.y \
+			+ absf(sin(_elapsed * 6.0)) * 0.14
+	if _muse_play_timer > 0.0:
+		_muse_play_timer -= delta
+	if _muse_ball_t >= 0.0:
+		_muse_ball_t += delta * 0.55
+		if _muse_ball_t >= 3.0:
+			_muse_ball_t = -1.0
+			_muse_ball.visible = false
+			_muse_home_speech.text = "ボール遊び、楽しかった！"
+		else:
+			var leg := int(_muse_ball_t) % 2
+			var t := fmod(_muse_ball_t, 1.0)
+			var from := muse_pos + Vector3(0, 1.1, 0)
+			var to := _player.global_position + Vector3(0, 1.1, 0)
+			if leg == 1:
+				var tmp := from
+				from = to
+				to = tmp
+			var pos := from.lerp(to, t)
+			pos.y += sin(t * PI) * 0.9
+			_muse_ball.global_position = pos
+	if _muse_train_on and _muse_toy_train != null:
+		var a := _elapsed * 1.6
+		_muse_toy_train.position = Vector3(3.4 + cos(a) * 1.35, 0.95,
+			-1.2 + sin(a) * 0.8)
+		_muse_toy_train.rotation.y = -a - PI / 2.0
 
 
 func _build_skyscraper() -> void:
@@ -5503,15 +6630,16 @@ func _build_railway() -> void:
 		_box(self, Vector3(3.6, 0.14, 0.14), Vector3(9.5, RAIL_ELEV + 5.9, pz),
 			Color(0.45, 0.48, 0.55))
 	_box(self, Vector3(0.06, 0.06, 1943), Vector3(8, RAIL_ELEV + 5.75, 1033.5), Color(0.3, 0.32, 0.38))
-	_sign("高架線路", Vector3(0, 3.2, 64), Color(0.35, 0.5, 0.75))
+	_ground_sign("高架線路", Vector3(11, 0, 72),
+		Color(0.25, 0.42, 0.7), 0.62)
 	_build_level_crossing()
 	# long walking path to the far-away town (about 5 minutes on foot)
 	_box(self, Vector3(5, 0.08, 1890), Vector3(0, 0.04, 1005),
 		Color(0.92, 0.82, 0.62))
 	for i in 10:
 		var sign_z := 160.0 + i * 200.0
-		_sign("まちまで あと%dm" % int(1946 - sign_z),
-			Vector3(-3.5, 2.6, sign_z), Color(0.35, 0.55, 0.8), null, 0.8)
+		_ground_sign("まちまで あと%dm" % int(1946 - sign_z),
+			Vector3(-7.5, 0, sign_z), Color(0.2, 0.4, 0.75), 0.62)
 		_tree(Vector3(-6, 0, sign_z + 40.0), 1.2)
 		_tree(Vector3(14, 0, sign_z + 110.0), 1.2)
 	_build_station(80.0, "ゆうえんち駅", Color(0.9, 0.4, 0.4))
@@ -5530,9 +6658,13 @@ func _build_railway() -> void:
 	_build_bus()
 	_build_parking_garage()
 	_build_bus_stops()
+	_build_bus_road_route()
 	_build_parking_ramps()
 	_build_front_parking()
 	_build_new_towns()
+	_build_fire_stations()
+	_build_model_shop()
+	_build_muse_holiday()
 	_build_nishi_line()
 	_build_route_bus()
 	_build_bus_inspection()
@@ -5543,15 +6675,31 @@ func _build_railway() -> void:
 	_seed_town_visitors()
 	# path from the gate to the park station concourse and platform steps
 	_box(self, Vector3(10, 0.08, 6), Vector3(-1, 0.04, 65), Color(0.92, 0.82, 0.62))
-	_sign("ゆうえんち駅 →", Vector3(0, 3.2, 58), Color(0.85, 0.35, 0.3))
+	# various signs beyond the entrance, all on poles from the ground
+	_ground_sign("🚏 バス停", Vector3(6.8, 0, 60),
+		Color(0.15, 0.45, 0.9), 0.7)
+	_ground_sign("⚠️ 横断歩道", Vector3(-6.2, 0, 70),
+		Color(0.15, 0.15, 0.15), 0.62, Color(0.98, 0.8, 0.2))
+	_ground_sign("🅿️ 駐車場", Vector3(6.5, 0, 76),
+		Color(1, 1, 1), 0.7, Color(0.2, 0.45, 0.85))
+	_ground_sign("🚉 ゆうえんち駅", Vector3(-6.8, 0, 76),
+		Color(0.85, 0.3, 0.25), 0.62)
+	_ground_sign("徐行", Vector3(6.2, 0, 90),
+		Color(0.15, 0.15, 0.15), 0.7, Color(0.98, 0.8, 0.2))
+	_ground_sign("止まれ", Vector3(-6.2, 0, 90),
+		Color(1, 1, 1), 0.7, Color(0.85, 0.2, 0.2))
+	_ground_sign("⚠️ 子ども注意", Vector3(-6.5, 0, 96),
+		Color(0.15, 0.15, 0.15), 0.62, Color(0.98, 0.8, 0.2))
+	_ground_sign("歩いて5分の町", Vector3(6.8, 0, 96),
+		Color(1, 1, 1), 0.62, Color(0.25, 0.6, 0.35))
 	# clear paved walkway west of the ramps/escalator to the station
 	# entrance, so the stairs and slope do not block the way in
 	_box(self, Vector3(3.4, 0.08, 26), Vector3(-14.2, 0.04, 70),
 		Color(0.92, 0.82, 0.62))
 	_box(self, Vector3(7, 0.08, 3.4), Vector3(-11, 0.04, 80),
 		Color(0.92, 0.82, 0.62))
-	_sign("駅の入口はこっち ↓", Vector3(-14.2, 2.6, 60),
-		Color(0.85, 0.35, 0.3), null, 0.8)
+	_ground_sign("駅の入口はこっち", Vector3(-9.6, 0, 60),
+		Color(0.85, 0.3, 0.25), 0.58)
 	# six-car ordinary train, white with a blue stripe
 	var ordinary_train := _build_white_blue_train()
 	_rail_cars.append_array(ordinary_train["cars"])
@@ -6083,7 +7231,7 @@ func _update_limited(delta: float) -> void:
 		_limited_doors_open = _limited_door_amount > 0.95
 		_place_limited_cars()
 		for board in _rail_board_signs:
-			board.text = "⚠️ 地震のため運転見合わせ"
+			board.text = "❌ 地震のため運転見合わせ"
 		return
 	_limited_hold_prompt_timer = maxf(_limited_hold_prompt_timer - delta, 0.0)
 	if _active_train == "limited" and _limited_state == "depot" \
@@ -6602,7 +7750,7 @@ func _update_railway(delta: float) -> void:
 			_rail_at = _rail_nearest_station()
 		_place_rail_cars(_rail_door_amount)
 		for board in _rail_board_signs:
-			board.text = "⚠️ 地震のため運転見合わせ"
+			board.text = "❌ 地震のため運転見合わせ"
 		return
 	if _active_train == "ordinary" and _rail_in_depot \
 			and not _closing and not _closed and not _alternating_paused \
@@ -6863,7 +8011,7 @@ func _update_railway(delta: float) -> void:
 		else:
 			board.text = "各駅停車 %sゆき %s%s" % [dest_name,
 				"停車中" if _rail_state == "dwell" else "接近中",
-				"・遅れ" if _train_delayed() else ""]
+				"・⚠️ 遅れ" if _train_delayed() else ""]
 
 
 func _rail_station_at_player() -> String:
@@ -8096,8 +9244,7 @@ func _build_player() -> void:
 			int(cfg.get_value("player", "character", 0)),
 			0, PLAYER_CHARACTERS.size() - 1)
 	var preset: Dictionary = PLAYER_CHARACTERS[_character_index]
-	var parts := _build_character(_player, preset["shirt"],
-		preset["pants"], preset["cap"])
+	var parts := _build_player_character(preset)
 	_visual = parts["root"]
 	_visual.scale = Vector3.ONE * float(preset["scale"])
 	_arm_l = parts["arm_l"]
@@ -8173,6 +9320,21 @@ func _build_player() -> void:
 		Color(0.45, 0.75, 1.0, 0.45), 0.08)
 	spray.rotation.x = PI / 2.0
 	_player_hose.visible = false
+	# belongings: railway model bought at the shop in front of the entrance
+	_player_model_train = Node3D.new()
+	_player_model_train.position = Vector3(-0.58, 0.98, 0.42)
+	_visual.add_child(_player_model_train)
+	_box(_player_model_train, Vector3(0.78, 0.32, 0.38), Vector3.ZERO,
+		Color(0.3, 0.62, 0.38))
+	_box(_player_model_train, Vector3(0.8, 0.12, 0.4), Vector3(0, -0.09, 0),
+		Color(0.95, 0.55, 0.2))
+	_box(_player_model_train, Vector3(0.34, 0.2, 0.34), Vector3(-0.18, 0.25, 0),
+		Color(0.2, 0.35, 0.3))
+	for wheel_x in [-0.26, 0.26]:
+		var model_wheel := _cylinder(_player_model_train, 0.11, 0.42,
+			Vector3(wheel_x, -0.22, 0), Color(0.14, 0.14, 0.17))
+		model_wheel.rotation.x = PI / 2.0
+	_player_model_train.visible = _model_train_count > 0
 	# Oh my god pose label, shown only while posing (0 key)
 	_oh_my_god_label = _sign("😱 Oh my god!", Vector3(0, 2.45, 0),
 		Color(0.9, 0.22, 0.18), _visual, 0.58)
@@ -8198,12 +9360,43 @@ func _build_player() -> void:
 	_good_job_thumb.visible = false
 
 
+func _build_player_character(preset: Dictionary) -> Dictionary:
+	var parts := _build_character(_player, preset["shirt"],
+		preset["pants"], preset["cap"])
+	if bool(preset.get("inspector", false)):
+		var root: Node3D = parts["root"]
+		# the same yellow helmet, reflective stripes and clipboard
+		# as the park's inspector, so the player character reads
+		# as the 点検員 at a glance
+		var helmet := _sphere(root, 0.38, Vector3(0, 1.86, 0),
+			Color(0.98, 0.82, 0.2), Vector3(1, 0.62, 1))
+		helmet.name = "PlayerInspectorHelmet"
+		var helmet_brim := _cylinder(root, 0.44, 0.07,
+			Vector3(0, 1.78, 0), Color(0.98, 0.82, 0.2))
+		helmet_brim.name = "PlayerInspectorHelmetBrim"
+		var stripe_upper := _box(root, Vector3(0.72, 0.12, 0.08),
+			Vector3(0, 1.12, 0.31), Color(0.92, 0.95, 0.98), true)
+		stripe_upper.name = "PlayerInspectorStripeUpper"
+		var stripe_lower := _box(root, Vector3(0.72, 0.12, 0.08),
+			Vector3(0, 0.82, 0.31), Color(0.92, 0.95, 0.98), true)
+		stripe_lower.name = "PlayerInspectorStripeLower"
+		var clipboard := _box(root, Vector3(0.42, 0.55, 0.06),
+			Vector3(-0.55, 1.05, 0.28), Color(0.55, 0.38, 0.25))
+		clipboard.name = "PlayerInspectorClipboard"
+		clipboard.rotation.z = 0.15
+		_box(root, Vector3(0.34, 0.44, 0.02),
+			Vector3(-0.55, 1.06, 0.32), Color(0.98, 0.98, 0.95))
+		var sign := _sign("🔍 点検員", Vector3(0, 2.75, 0),
+			Color(0.85, 0.42, 0.12), root, 0.45)
+		sign.name = "PlayerInspectorSign"
+	return parts
+
+
 func _cycle_character() -> void:
 	_character_index = (_character_index + 1) % PLAYER_CHARACTERS.size()
 	var preset: Dictionary = PLAYER_CHARACTERS[_character_index]
 	var old_visual := _visual
-	var parts := _build_character(_player, preset["shirt"],
-		preset["pants"], preset["cap"])
+	var parts := _build_player_character(preset)
 	_visual = parts["root"]
 	_visual.scale = Vector3.ONE * float(preset["scale"])
 	_arm_l = parts["arm_l"]
@@ -8212,7 +9405,8 @@ func _cycle_character() -> void:
 	_leg_r = parts["leg_r"]
 	# belongings move to the new character
 	for item in [_player_umbrella, _player_phone, _player_flag, _player_card,
-			_player_hose, _oh_my_god_label, _aa_label, _good_job_label,
+			_player_hose, _player_model_train, _oh_my_god_label, _aa_label,
+			_good_job_label,
 			_good_job_thumb, _oh_my_god_mouth,
 			_login_item_label]:
 		if item != null and is_instance_valid(item):
@@ -8407,13 +9601,13 @@ func _update_hide_player(delta: float) -> void:
 	if to_goal.length() < 1.5:
 		_hide_seeker_spot += 1
 	else:
-		var dir := _steer_around_fountain(
-			root.position, to_goal.normalized(), root)
-		root.position += dir * 3.4 * delta
-		_avoid_fountain(root)
-		root.rotation.y = lerp_angle(root.rotation.y,
-			atan2(dir.x, dir.z), delta * 5.0)
-		_animate_npc(seeker, delta, 3.4)
+		var dir := _loco_dir(root.position, goal, root)
+		if dir != Vector3.ZERO:
+			root.position += dir * 3.4 * delta
+			_avoid_fountain(root)
+			root.rotation.y = lerp_angle(root.rotation.y,
+				atan2(dir.x, dir.z), delta * 5.0)
+			_animate_npc(seeker, delta, 3.4)
 	if _player.global_position.distance_to(root.position) < 4.0:
 		_end_hide_player("👀 見つかった！ %d秒隠れられたよ"
 			% int(_hide_player_timer - 30.0))
@@ -8651,8 +9845,12 @@ func _update_npcs(delta: float) -> void:
 				continue
 			if _npc_avoid_vehicle(npc, delta):
 				continue
-			var home_dir := _steer_around_fountain(
-				root.position, to_goal.normalized(), root)
+			var home_dir := _loco_dir(root.position, goal, root)
+			if home_dir == Vector3.ZERO:
+				# wait at the crossing for the locomotive
+				(npc["leg_l"] as Node3D).rotation.x = 0.0
+				(npc["leg_r"] as Node3D).rotation.x = 0.0
+				continue
 			var home_speed := 4.2
 			root.position += home_dir * home_speed * delta
 			_avoid_fountain(root)
@@ -8695,8 +9893,11 @@ func _update_npcs(delta: float) -> void:
 			continue
 		if _npc_avoid_vehicle(npc, delta):
 			continue
-		var dir := _steer_around_fountain(
-			root.position, to_target.normalized(), root)
+		var dir := _loco_dir(root.position, target, root)
+		if dir == Vector3.ZERO:
+			(npc["leg_l"] as Node3D).rotation.x = 0.0
+			(npc["leg_r"] as Node3D).rotation.x = 0.0
+			continue
 		root.position += dir * float(npc["speed"]) * delta
 		_avoid_fountain(root)
 		root.rotation.y = lerp_angle(root.rotation.y, atan2(dir.x, dir.z), delta * 5.0)
@@ -8916,6 +10117,7 @@ func _start_fire() -> bool:
 		var root := _firefighters[i]["root"] as Node3D
 		root.visible = true
 		root.position = Vector3(2.0 + i * 1.6, 0, 1972)
+	_bus_chat_queue.append("💬 なるべく姿勢を低くしてください")
 	_start_evacuation("🔥 火事です！ 遊園地の中の人はゆうえんちこうえんに避難してください！")
 	_play_sfx("alert", -4.0)
 	_tv_news_update()
@@ -9217,8 +10419,11 @@ func _evac_move(person: Dictionary, delta: float, speed := 4.2) -> bool:
 			person["evac_arrived"] = true
 			return true
 		return false
-	var dir := _steer_around_fountain(
-		root.position, to_goal.normalized(), root)
+	var dir := _loco_dir(root.position, goal, root)
+	if dir == Vector3.ZERO:
+		(person["leg_l"] as Node3D).rotation.x = 0.0
+		(person["leg_r"] as Node3D).rotation.x = 0.0
+		return false
 	root.position += dir * speed * delta
 	_avoid_fountain(root)
 	person["base_y"] = move_toward(
@@ -9374,6 +10579,8 @@ func _start_earthquake(manual := false, force_damage := false,
 			_show_prompt("閉園中です。地震は開園中に起きます", 3.0)
 		return false
 	_quake_stage = "shaking"
+	if _vehicle_kind in ["bus", "route_bus"]:
+		_bus_quake_suspended = true
 	if selected_index >= 0:
 		var level: Dictionary = QUAKE_LEVELS[clampi(selected_index,
 			0, QUAKE_LEVELS.size() - 1)]
@@ -9431,6 +10638,9 @@ func _start_earthquake(manual := false, force_damage := false,
 
 func _finish_earthquake_inspection() -> void:
 	_quake_stage = "delayed"
+	if _bus_quake_suspended:
+		_bus_quake_resumed = true
+	_bus_quake_suspended = false
 	_quake_timer = clampf(25.0 + _quake_delay_minutes * 0.4, 30.0, 75.0)
 	_rail_timer = maxf(_rail_timer, 4.0)
 	_limited_timer = maxf(_limited_timer, 4.0)
@@ -9451,6 +10661,8 @@ func _reset_earthquake(hide_inspector := false) -> void:
 		_evacuating = false
 		_evac_returning = false
 	_quake_stage = ""
+	_bus_quake_suspended = false
+	_bus_quake_resumed = false
 	_quake_timer = 0.0
 	_quake_route_index = 0
 	_quake_check_timer = 0.0
@@ -9496,6 +10708,20 @@ func _update_quake_inspector(delta: float) -> void:
 		# fire evacuation, earthquake delayed stage, and the walk back
 		_evac_move(_quake_inspector, delta, 5.0)
 		return
+	if _loco_derailed:
+		var loco_pos := _train_cars[0].position
+		var outward := Vector3(loco_pos.x, 0, loco_pos.z - 18.0) \
+			.normalized()
+		root.position = loco_pos + outward * 2.4
+		root.position.y = 0.0
+		root.rotation.y = atan2(-outward.x, -outward.z)
+		(_quake_inspector["sign"] as Label3D).text = "🔍 脱線点検中"
+		_quake_inspector["phase"] = \
+			float(_quake_inspector["phase"]) + delta * 5.0
+		(_quake_inspector["arm_r"] as Node3D).rotation.x = -1.15 \
+			+ sin(float(_quake_inspector["phase"])) * 0.25
+		(_quake_inspector["arm_l"] as Node3D).rotation.x = -0.55
+		return
 	if _quake_stage != "inspecting":
 		return
 	(_quake_inspector["sign"] as Label3D).text = "🔍 点検中"
@@ -9536,7 +10762,9 @@ func _update_quake_inspector(delta: float) -> void:
 		if _quake_current_check == "園内案内板" and _quake_damage_active:
 			_show_prompt("🔍 点検係：案内板が傾いています", 4.0)
 		return
-	var dir := to_goal.normalized()
+	var dir := _loco_dir(root.position, goal, root)
+	if dir == Vector3.ZERO:
+		return
 	var speed := 7.2
 	root.position += dir * speed * delta
 	_quake_inspector["base_y"] = move_toward(
@@ -9724,6 +10952,170 @@ func _choose_spawn(index: int) -> void:
 	_show_prompt("%s からはじめます" % spot["name"], 3.5)
 	_claim_login_bonus()
 
+func _bus_hud_map_point(world: Vector3) -> Vector2:
+	var point := _bus_map_point(world)
+	return Vector2(125.0 + point.x * 105.0,
+		58.0 + (2.95 - point.y) * 118.0)
+
+
+func _build_bus_hud_map(hud: CanvasLayer) -> void:
+	# bus map on the outside screen while the player drives a
+	# bus, so it can be checked without the driver-seat screen
+	_bus_hud_map_panel = ColorRect.new()
+	_bus_hud_map_panel.color = Color(0.08, 0.12, 0.22, 0.92)
+	_bus_hud_map_panel.offset_left = 16
+	_bus_hud_map_panel.offset_top = 108
+	_bus_hud_map_panel.offset_right = 276
+	_bus_hud_map_panel.offset_bottom = 478
+	_bus_hud_map_panel.visible = false
+	_bus_hud_map_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_bus_hud_map_panel)
+	var inner := ColorRect.new()
+	inner.color = Color(0.93, 0.98, 1.0, 0.98)
+	inner.position = Vector2(10, 44)
+	inner.size = Vector2(240, 286)
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bus_hud_map_panel.add_child(inner)
+	var title := Label.new()
+	_bus_hud_map_title = title
+	title.text = "🗺️ バスマップ"
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", Color(1, 1, 1))
+	title.position = Vector2(0, 4)
+	title.size = Vector2(260, 40)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bus_hud_map_panel.add_child(title)
+	var points: Array[Vector2] = []
+	for stop_i in BUS_STOPS.size():
+		points.append(_bus_hud_map_point(BUS_STOPS[stop_i]))
+	for seg_i in points.size() - 1:
+		var a := points[seg_i]
+		var b := points[seg_i + 1]
+		var seg := ColorRect.new()
+		seg.color = Color(0.2, 0.55, 0.95)
+		seg.size = Vector2(a.distance_to(b), 5)
+		seg.position = (a + b) * 0.5 - seg.size * 0.5
+		seg.pivot_offset = seg.size * 0.5
+		seg.rotation = (b - a).angle()
+		seg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bus_hud_map_panel.add_child(seg)
+		_bus_hud_map_segments.append({"node": seg,
+			"mid": (a + b) * 0.5, "length": a.distance_to(b)})
+	var short_names := ["ゆうえんち入口", "ゆうえんち駅",
+		"ゆうえんちこうえん", "まち駅", "6かいだて駐車場"]
+	for stop_i in BUS_STOPS.size():
+		var point := points[stop_i]
+		var stop_dot := Label.new()
+		stop_dot.text = "●"
+		stop_dot.add_theme_font_size_override("font_size", 22)
+		stop_dot.add_theme_color_override("font_color",
+			Color(0.1, 0.3, 0.65))
+		stop_dot.position = point - Vector2(11, 15)
+		stop_dot.size = Vector2(22, 30)
+		stop_dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_bus_hud_map_panel.add_child(stop_dot)
+		var stop_label := Label.new()
+		stop_label.text = short_names[stop_i]
+		stop_label.add_theme_font_size_override("font_size", 16)
+		stop_label.add_theme_color_override("font_color",
+			Color(0.1, 0.25, 0.55))
+		stop_label.size = Vector2(150, 24)
+		if point.x < 125.0:
+			stop_label.position = point + Vector2(14, -12)
+		else:
+			stop_label.position = point + Vector2(-164, -12)
+			stop_label.horizontal_alignment = \
+				HORIZONTAL_ALIGNMENT_RIGHT
+		_bus_hud_map_panel.add_child(stop_label)
+		_bus_hud_map_stop_labels.append(stop_label)
+	for legend_i in 2:
+		var legend_dot := Label.new()
+		legend_dot.text = "●"
+		legend_dot.add_theme_font_size_override("font_size", 20)
+		legend_dot.add_theme_color_override("font_color",
+			Color(0.95, 0.2, 0.2) if legend_i == 0 \
+			else Color(0.35, 0.65, 1.0))
+		legend_dot.position = Vector2(28 + legend_i * 122, 334)
+		legend_dot.size = Vector2(24, 30)
+		_bus_hud_map_panel.add_child(legend_dot)
+		var legend := Label.new()
+		legend.text = "観光バス" if legend_i == 0 else "普通バス"
+		legend.add_theme_font_size_override("font_size", 18)
+		legend.add_theme_color_override("font_color", Color(1, 1, 1))
+		legend.position = Vector2(54 + legend_i * 122, 336)
+		legend.size = Vector2(90, 30)
+		_bus_hud_map_panel.add_child(legend)
+	_bus_hud_map_sight_dot = Label.new()
+	_bus_hud_map_sight_dot.text = "●"
+	_bus_hud_map_sight_dot.add_theme_font_size_override("font_size", 32)
+	_bus_hud_map_sight_dot.add_theme_color_override("font_color",
+		Color(0.95, 0.2, 0.2))
+	_bus_hud_map_sight_dot.size = Vector2(32, 40)
+	_bus_hud_map_sight_dot.horizontal_alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
+	_bus_hud_map_panel.add_child(_bus_hud_map_sight_dot)
+	_bus_hud_map_route_dot = Label.new()
+	_bus_hud_map_route_dot.text = "●"
+	_bus_hud_map_route_dot.add_theme_font_size_override("font_size", 32)
+	_bus_hud_map_route_dot.add_theme_color_override("font_color",
+		Color(0.15, 0.45, 0.95))
+	_bus_hud_map_route_dot.size = Vector2(32, 40)
+	_bus_hud_map_route_dot.horizontal_alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
+	_bus_hud_map_panel.add_child(_bus_hud_map_route_dot)
+
+
+func _update_bus_hud_map() -> void:
+	if _bus_hud_map_panel == null:
+		return
+	var driving_bus := _vehicle_kind == "bus" \
+		or _vehicle_kind == "route_bus"
+	_bus_hud_map_panel.visible = driving_bus
+	if _bus_road_route_root != null:
+		_bus_road_route_root.visible = driving_bus
+	if not driving_bus or _bus == null or _route_bus == null:
+		return
+	_bus_hud_map_sight_dot.position = \
+		_bus_hud_map_point(_bus.position) - Vector2(16, 21)
+	_bus_hud_map_route_dot.position = \
+		_bus_hud_map_point(_route_bus.position) - Vector2(16, 21)
+	if _bus_road_route_root != null:
+		_bus_road_route_root.visible = driving_bus
+	# thick orange route from this bus to its destination
+	var bus_node := _bus if _vehicle_kind == "bus" else _route_bus
+	var dest_i := _bus_dest_i if _vehicle_kind == "bus" \
+		else _route_dest_i
+	if _bus_hud_map_title != null:
+		_bus_hud_map_title.text = "🗺️ バスマップ %sゆき" \
+			% BUS_DESTS[dest_i]
+	var cur_seg := 0
+	for seg_i in BUS_STOPS.size() - 1:
+		if bus_node.position.z > BUS_STOPS[seg_i + 1].z:
+			cur_seg = seg_i + 1
+	cur_seg = clampi(cur_seg, 0, BUS_STOPS.size() - 2)
+	for seg_i in _bus_hud_map_segments.size():
+		var seg_data: Dictionary = _bus_hud_map_segments[seg_i]
+		var seg := seg_data["node"] as ColorRect
+		var active := false
+		if dest_i > cur_seg:
+			active = seg_i >= cur_seg and seg_i < dest_i
+		elif dest_i <= cur_seg:
+			active = seg_i >= dest_i and seg_i <= cur_seg
+		if bus_node.position.distance_to(BUS_STOPS[dest_i]) < 12.0:
+			active = false
+		var thickness := 11.0 if active else 5.0
+		seg.color = Color(1.0, 0.55, 0.1) if active \
+			else Color(0.2, 0.55, 0.95)
+		seg.size = Vector2(float(seg_data["length"]), thickness)
+		seg.position = (seg_data["mid"] as Vector2) - seg.size * 0.5
+		seg.pivot_offset = seg.size * 0.5
+	for stop_i in _bus_hud_map_stop_labels.size():
+		(_bus_hud_map_stop_labels[stop_i] as Label) \
+			.add_theme_color_override("font_color",
+				Color(0.9, 0.35, 0.05) if stop_i == dest_i \
+				else Color(0.1, 0.25, 0.55))
+
+
 func _build_hud() -> void:
 	var hud := CanvasLayer.new()
 	hud.name = "HUD"
@@ -9733,8 +11125,8 @@ func _build_hud() -> void:
 	_prompt_label = _hud_label("", 40, Color(0.85, 0.3, 0.2),
 		Rect2(-600, -130, 1200, 58), HORIZONTAL_ALIGNMENT_CENTER, 0.5, 1.0)
 	_controls_label = _hud_label(
-		"WASD移動 Spaceジャンプ E/Y乗降 Tabキャラ Iスマホ U傘 H旗 R鉄道カード 4消火ホース 8観光バス 9普通バス Z土下座 L頭を守る 0😱 5🙌 Y👍 J震度 N天気 O火事 C視点 V写真 T時間 F花火 M音 Esc閉園",
-		20, Color(0.25, 0.3, 0.4), Rect2(-620, -44, 1240, 36),
+		"WASD移動 Aミューズ電話 Spaceジャンプ E/Y乗降 Tabキャラ Iスマホ U傘 H旗 R鉄道カード 4ホース\n8観光バス 9普通バス Z土下座 L頭を守る 0😱 5🙌 Y👍 J震度 N天気 O火事 C視点 V写真 T時間 F花火 M音 Esc閉園",
+		16, Color(0.25, 0.3, 0.4), Rect2(-620, -52, 1240, 44),
 		HORIZONTAL_ALIGNMENT_CENTER, 0.5, 1.0)
 	_items_label = _hud_label("持ち物：📱 スマホ　🌂 傘　🏳️ 白旗　🚩 赤旗　🚃 鉄道カード　🚒 消火ホース（4キー）", 24,
 		Color(0.2, 0.3, 0.5), Rect2(16, 60, 620, 42),
@@ -9764,6 +11156,7 @@ func _build_hud() -> void:
 	_phone_label.size = Vector2(330, 600)
 	_phone_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_phone_panel.add_child(_phone_label)
+	_build_bus_hud_map(hud)
 	# elevator destination selector
 	_elevator_select_panel = ColorRect.new()
 	_elevator_select_panel.color = Color(0.1, 0.16, 0.24, 0.94)
@@ -9942,6 +11335,8 @@ func _build_sfx() -> void:
 	_sfx["jump"] = _glide_stream(380.0, 760.0, 0.16, 0.2)
 	_sfx["depart"] = _tone_stream([[392.0, 0.12], [523.25, 0.12], [659.25, 0.3]], 0.24)
 	_sfx["chime"] = _tone_stream([[1318.5, 0.09], [1760.0, 0.2]], 0.2)
+	_sfx["bell_hi"] = _tone_stream([[1567.98, 0.3]], 0.26)
+	_sfx["bell_lo"] = _tone_stream([[1174.66, 0.3]], 0.26)
 	_sfx["bump"] = _glide_stream(200.0, 90.0, 0.18, 0.32)
 	_sfx["boom"] = _noise_stream(0.9, 0.4)
 	_sfx["spooky"] = _glide_stream(620.0, 210.0, 0.9, 0.22)
@@ -10140,6 +11535,12 @@ func _input(event: InputEvent) -> void:
 			return
 		if key.pressed and not key.echo:
 			match key.physical_keycode:
+				KEY_A:
+					# A key: phone Muse (holding A still moves left)
+					_call_muse()
+				KEY_S:
+					# S key: play with Muse in her 10th-floor room
+					_play_with_muse()
 				KEY_SPACE:
 					_jump_buffer = 0.12
 				KEY_C:
@@ -10179,7 +11580,8 @@ func _input(event: InputEvent) -> void:
 				KEY_TAB:
 					_cycle_character()
 				KEY_G:
-					_invite_kenta()
+					if not _invite_muse():
+						_invite_kenta()
 				KEY_I:
 					_phone_visible = not _phone_visible
 					if _phone_panel != null:
@@ -10798,6 +12200,10 @@ func _clear_interior_state() -> void:
 	_in_bath = false
 	_in_haunted = false
 	_in_tower_lobby = false
+	if _in_muse_home:
+		_in_muse_home = false
+		if _muse_room != null:
+			_muse_room.visible = false
 	if _in_kenta_home:
 		_in_kenta_home = false
 		if _kenta_room != null:
@@ -10813,6 +12219,9 @@ func _return_to_entrance() -> void:
 	if _elevator_state == "floor":
 		_elevator_state = "ground"
 		_elevator_y = 0.0
+	if _in_muse_home:
+		_in_muse_home = false
+		_muse_room.visible = false
 	if _in_kenta_home:
 		_in_kenta_home = false
 		_kenta_room.visible = false
@@ -11116,7 +12525,11 @@ func _update_kenta(delta: float) -> void:
 			float(_kenta.get("base_y", 0.0)),
 			clampf(_player.global_position.y, 0.0, RAIL_ELEV + 0.9), delta * 3.0)
 		if dist > 2.2:
-			var dir := to_player.normalized()
+			var dir := _loco_dir(root.position, target_pos, root)
+			if dir == Vector3.ZERO:
+				root.rotation.y = lerp_angle(root.rotation.y,
+					atan2(to_player.x, to_player.z), delta * 6.0)
+				return
 			var speed := clampf(dist * 1.4, 2.0, 7.5)
 			root.position += dir * speed * delta
 			root.position.y = move_toward(root.position.y,
@@ -11351,12 +12764,73 @@ func _build_nishimachi_tunnel() -> void:
 	for lane in [-2.8, 2.8]:
 		_box(self, Vector3(0.22, 0.06, length),
 			Vector3(x + lane, 0.04, mid_z), Color(0.98, 0.98, 0.95))
-	# walls and roof
-	for side in [-5.8, 5.8]:
-		_solid_box(Vector3(x + side, 3.25, mid_z),
-			Vector3(0.6, 6.5, length), wall_color)
-		_box(self, Vector3(0.18, 0.5, length),
-			Vector3(x + side * 0.92, 0.45, mid_z), Color(0.98, 0.78, 0.1))
+	# walls and roof; the east wall has emergency exits so nobody
+	# is trapped inside the tunnel (at the park and halfway along)
+	_solid_box(Vector3(x - 5.8, 3.25, mid_z),
+		Vector3(0.6, 6.5, length), wall_color)
+	_box(self, Vector3(0.18, 0.5, length),
+		Vector3(x - 5.8 * 0.92, 0.45, mid_z), Color(0.98, 0.78, 0.1))
+	var exit_zs := [500.0, 1004.0, 1500.0]
+	var seg_start := z0
+	for exit_z in exit_zs + [z1 + 17.0]:
+		var seg_end: float = exit_z - 17.0
+		if seg_end > seg_start:
+			_solid_box(Vector3(x + 5.8, 3.25, (seg_start + seg_end) / 2.0),
+				Vector3(0.6, 6.5, seg_end - seg_start), wall_color)
+			_box(self, Vector3(0.18, 0.5, seg_end - seg_start),
+				Vector3(x + 5.8 * 0.92, 0.45, (seg_start + seg_end) / 2.0),
+				Color(0.98, 0.78, 0.1))
+		seg_start = exit_z + 17.0
+	for exit_z in exit_zs:
+		_tunnel_exits += 1
+		_tunnel_parking_bays += 1
+		# emergency parking bay: a widened alcove beside each
+		# emergency exit, long enough for a bus to pull in
+		_solid_box(Vector3(x + 8.0, -0.25, exit_z),
+			Vector3(8.0, 0.5, 34.0), asphalt)
+		_box(self, Vector3(8.2, 0.6, 34.0),
+			Vector3(x + 8.0, 6.8, exit_z), Color(0.55, 0.58, 0.62))
+		_box(self, Vector3(8.4, 0.35, 34.0),
+			Vector3(x + 8.0, 7.25, exit_z), Color(0.36, 0.66, 0.4))
+		for side_z in [-17.0, 17.0]:
+			_solid_box(Vector3(x + 8.8, 3.25, exit_z + side_z),
+				Vector3(6.0, 6.5, 0.6), wall_color)
+		for back_z in [-10.25, 10.25]:
+			_solid_box(Vector3(x + 11.8, 3.25, exit_z + back_z),
+				Vector3(0.6, 6.5, 13.5), wall_color)
+		_solid_box(Vector3(x + 11.8, 5.6, exit_z),
+			Vector3(0.6, 1.8, 7.0), wall_color)
+		# parking-space lines and yellow diagonal stripes
+		for line_x in [x + 6.7, x + 10.3]:
+			_box(self, Vector3(0.22, 0.06, 28.0),
+				Vector3(line_x, 0.04, exit_z),
+				Color(0.98, 0.98, 0.95))
+		for line_z in [-14.0, 14.0]:
+			_box(self, Vector3(3.8, 0.06, 0.22),
+				Vector3(x + 8.5, 0.04, exit_z + line_z),
+				Color(0.98, 0.98, 0.95))
+		for stripe_z in [-10.5, -3.5, 3.5, 10.5]:
+			var stripe := _box(self, Vector3(0.28, 0.07, 4.2),
+				Vector3(x + 8.5, 0.045, exit_z + stripe_z),
+				Color(0.98, 0.78, 0.1))
+			stripe.rotation.y = 0.65
+		_sign("🅿️ 非常駐車帯", Vector3(x + 10.9, 4.7, exit_z),
+			Color(0.1, 0.45, 0.85), null, 1.0)
+		_sign("🚨 SOS", Vector3(x + 10.9, 3.6, exit_z + 8.0),
+			Color(0.9, 0.2, 0.15), null, 0.8)
+		_sign("🚪 非常口", Vector3(x + 10.9, 4.4, exit_z - 8.0),
+			Color(0.15, 0.6, 0.3), null, 0.9)
+		_solid_box(Vector3(-76, -0.53, exit_z), Vector3(24, 1, 18),
+			Color(0.39, 0.69, 0.41))
+		_box(self, Vector3(18, 0.08, 5), Vector3(-71, 0.04, exit_z),
+			Color(0.92, 0.82, 0.62))
+		_ground_sign("🚪 トンネル非常口", Vector3(-76, 0, exit_z + 6),
+			Color(0.15, 0.6, 0.3), 0.65)
+	# path from the park emergency exit to the park west gate
+	_box(self, Vector3(18, 0.09, 6), Vector3(-71, 0.045, 1004),
+		Color(0.92, 0.82, 0.62))
+	_ground_sign("🌳 ゆうえんちこうえん 西口", Vector3(-64, 0, 1013),
+		Color(0.25, 0.65, 0.4), 0.65)
 	_solid_box(Vector3(x, 6.8, mid_z), Vector3(12.4, 0.6, length),
 		Color(0.55, 0.58, 0.62))
 	_box(self, Vector3(12.6, 0.35, length), Vector3(x, 7.25, mid_z),
@@ -11380,8 +12854,8 @@ func _build_nishimachi_tunnel() -> void:
 		lamp.shadow_enabled = false
 		add_child(lamp)
 		z += 230.0
-	# distance signs inside
-	for sign_z in [500.0, 1000.0, 1500.0]:
+	# distance signs inside, clear of the parking bays
+	for sign_z in [400.0, 900.0, 1400.0]:
 		_sign("西町三丁目まで あと%dm" % int(sign_z - z0),
 			Vector3(x - 4.6, 4.6, sign_z), Color(0.15, 0.45, 0.75),
 			null, 0.85)
@@ -11442,8 +12916,8 @@ func _build_parking() -> void:
 	# driving the loop road in front of the entrance.
 	_box(self, Vector3(34, 0.09, 22), Vector3(30, 0.045, 68),
 		Color(0.45, 0.47, 0.52))
-	_sign("🅿️ お客さん用駐車場", Vector3(30, 4.2, 58),
-		Color(0.2, 0.45, 0.85), null, 1.1)
+	_ground_sign("🅿️ お客さん用駐車場", Vector3(30, 0, 54.5),
+		Color(1, 1, 1), 0.85, Color(0.2, 0.45, 0.85))
 	var car_colors := [Color(0.9, 0.9, 0.92), Color(0.3, 0.5, 0.9),
 		Color(0.95, 0.8, 0.3), Color(0.4, 0.75, 0.45),
 		Color(0.85, 0.5, 0.75), Color(0.35, 0.35, 0.4),
@@ -11505,8 +12979,8 @@ func _build_parking() -> void:
 			"route": route, "index": (start_i + 1) % route.size()})
 	_box(self, Vector3(20, 0.09, 8), Vector3(-22, 0.045, 58),
 		Color(0.55, 0.58, 0.62))
-	_sign("🏍️ バイク置き場", Vector3(-22, 3.4, 54.5),
-		Color(0.25, 0.45, 0.85), null, 1.0)
+	_ground_sign("🏍️ バイク置き場", Vector3(-22, 0, 51.5),
+		Color(1, 1, 1), 0.8, Color(0.25, 0.45, 0.85))
 	for i in 5:
 		var bx := -28.0 + i * 3.0
 		var rack := _cylinder(self, 0.05, 1.6, Vector3(bx, 0.5, 56.5),
@@ -11622,6 +13096,23 @@ func _step_visitor_cars(delta: float) -> void:
 					and absf(rel.dot(side)) < 2.0:
 				blocked = true
 				break
+		if not blocked:
+			# stop before a locomotive crossing whose barriers are
+			# down; a car already inside the crossing clears it
+			var car_r := Vector2(node.position.x,
+				node.position.z - 18.0).length()
+			if car_r < 21.8 or car_r > 26.2:
+				for crossing in _loco_crossings:
+					if not bool(crossing["active"]):
+						continue
+					var ca := float(crossing["angle"])
+					var rel3 := _loco_point(ca, 24.0) - node.position
+					rel3.y = 0.0
+					var ahead3 := rel3.dot(forward)
+					if ahead3 > 2.5 and ahead3 < 10.0 \
+							and absf(rel3.dot(side)) < 3.0:
+						blocked = true
+						break
 		if not blocked and not bool(vc.get("returning", false)):
 			for sig in _signals:
 				if not bool(sig["red"]):
@@ -11751,11 +13242,13 @@ func _update_friends(delta: float) -> void:
 		if to_goal.length() > 30.0:
 			root.position = goal
 		elif to_goal.length() > 0.7:
-			root.position += to_goal.normalized() * minf(
-				to_goal.length() * 2.2, 9.0) * delta
-			root.rotation.y = lerp_angle(root.rotation.y,
-				atan2(to_goal.x, to_goal.z), delta * 6.0)
-			_animate_npc(friend, delta, 4.0)
+			var fdir := _loco_dir(root.position, goal, root)
+			if fdir != Vector3.ZERO:
+				root.position += fdir * minf(
+					to_goal.length() * 2.2, 9.0) * delta
+				root.rotation.y = lerp_angle(root.rotation.y,
+					atan2(fdir.x, fdir.z), delta * 6.0)
+				_animate_npc(friend, delta, 4.0)
 		root.position.y = goal.y
 
 
@@ -11885,13 +13378,13 @@ func _bus_face(parent: Node3D, pos: Vector3, side: float,
 func _bus_roof_face(parent: Node3D, pos: Vector3,
 		body_color: Color) -> void:
 	# the big locomotive faces painted across the sightseeing-bus roof
-	_box(parent, Vector3(1.45, 0.05, 1.6), pos, body_color)
+	_box(parent, Vector3(1.9, 0.05, 1.7), pos, body_color)
 	_box(parent, Vector3(0.42, 0.07, 0.34),
 		pos + Vector3(0, 0.035, 0.72), Color(0.08, 0.09, 0.12))
-	_cylinder(parent, 0.54, 0.07, pos + Vector3(0, 0.045, -0.05),
+	_cylinder(parent, 0.78, 0.07, pos + Vector3(0, 0.045, -0.05),
 		Color(0.84, 0.86, 0.88))
-	for eye_x in [-0.19, 0.19]:
-		_sphere(parent, 0.065, pos + Vector3(eye_x, 0.1, 0.12),
+	for eye_x in [-0.27, 0.27]:
+		_sphere(parent, 0.09, pos + Vector3(eye_x, 0.1, 0.16),
 			Color(0.04, 0.05, 0.08), Vector3(1.0, 0.4, 1.0))
 	_box(parent, Vector3(0.38, 0.04, 0.06),
 		pos + Vector3(0, 0.1, -0.28), Color(0.08, 0.09, 0.12))
@@ -11967,17 +13460,18 @@ func _bus_seat_position(index: int) -> Vector3:
 
 
 # seats 5 and 6 (second row, middle pair) belong to 女装君 and 小精君,
-# who ride along whenever the player is in a bus, and the rearmost
-# seat 24 is the バス確認人席; guests take the other 22 of the 25
-# seats so nobody sits on top of anybody
+# seat 7 beside them belongs to ミューズさん when she comes along,
+# and the rearmost seat 24 is the バス確認人席; guests take the
+# other 21 of the 25 seats so nobody sits on top of anybody
 const BUS_FRIEND_SEATS := [5, 6]
+const BUS_MUSE_SEAT := 7
 const BUS_CHECKER_SEAT := 24
-const BUS_GUEST_CAPACITY := 22
+const BUS_GUEST_CAPACITY := 21
 
 
 func _bus_guest_seat_position(index: int) -> Vector3:
 	var seat := index
-	for friend_seat in BUS_FRIEND_SEATS:
+	for friend_seat in BUS_FRIEND_SEATS + [BUS_MUSE_SEAT]:
 		if seat >= friend_seat:
 			seat += 1
 	return _bus_seat_position(seat)
@@ -12108,6 +13602,7 @@ func _update_bus_passenger_seats() -> void:
 	_update_bus_lights()
 	_update_bus_maps()
 	_update_umbrella_indoors()
+	_update_bus_departure_tracking()
 	_update_bus_timetables()
 	# seated guests stay in their seats even when the player is not
 	# driving: calling a bus with guests aboard carries them along
@@ -12191,31 +13686,39 @@ func _build_bus() -> void:
 	# Thomas Land sightseeing coach, after the user's toy-bus photos:
 	# solid colourful roof, dark window band, painted side panels.
 	_box(_bus, Vector3(2.6, 1.5, 0.08), Vector3(0, 1.25, 4.72),
+		Color(0.08, 0.1, 0.14))
+	_box(_bus, Vector3(2.55, 0.16, 0.09), Vector3(0, 1.18, 4.8),
 		Color(0.96, 0.97, 0.98))
-	var panel_colors := [Color(0.95, 0.55, 0.12),
-		Color(0.15, 0.55, 0.9), Color(0.2, 0.72, 0.35),
-		Color(0.98, 0.78, 0.12), Color(0.9, 0.25, 0.25),
-		Color(0.25, 0.7, 0.9), Color(0.98, 0.62, 0.15)]
+	for corner_x in [-1.08, 1.08]:
+		_box(_bus, Vector3(0.44, 0.85, 0.09),
+			Vector3(corner_x, 0.95, 4.8), Color(0.12, 0.72, 0.32))
+	var panel_colors := [Color(0.98, 0.78, 0.12),
+		Color(0.2, 0.72, 0.35), Color(0.15, 0.55, 0.9),
+		Color(0.95, 0.55, 0.12), Color(0.96, 0.97, 0.98),
+		Color(0.98, 0.62, 0.15), Color(0.96, 0.97, 0.98)]
+	var face_colors := [Color(0.2, 0.72, 0.35),
+		Color(0.15, 0.55, 0.9), Color(0.9, 0.25, 0.25),
+		Color(0.15, 0.55, 0.9), Color(0.96, 0.97, 0.98),
+		Color(0.15, 0.55, 0.9), Color(0.2, 0.72, 0.35)]
 	for panel_i in 7:
 		var panel_z := -3.9 + float(panel_i) * 1.3
 		for wx in [-1.315, 1.315]:
 			_box(_bus, Vector3(0.05, 1.28, 1.22),
 				Vector3(wx, 1.18, panel_z), panel_colors[panel_i])
+			if panel_i != 4:
+				_bus_face(_bus, Vector3(signf(wx) * 1.36, 1.18,
+					panel_z), signf(wx), face_colors[panel_i], 0.34)
 	for wx in [-1.36, 1.36]:
 		var side := signf(wx)
-		_bus_face(_bus, Vector3(wx, 1.2, -3.95), side,
-			Color(0.15, 0.55, 0.9), 0.36)
-		_bus_face(_bus, Vector3(wx, 1.2, -0.65), side,
-			Color(0.2, 0.72, 0.35), 0.36)
-		_bus_face(_bus, Vector3(wx, 1.2, 3.85), side,
-			Color(0.9, 0.25, 0.25), 0.36)
-		_sign("トーマスランド号", Vector3(wx + side * 0.12, 1.72, 0.65),
-			Color(0.85, 0.15, 0.2), _bus, 0.42)
+		_flat_sign("THOMAS\nLAND",
+			Vector3(wx + side * 0.06, 1.25, 1.3),
+			Color(0.85, 0.15, 0.2), _bus, 0.4,
+			PI / 2.0 if side > 0.0 else -PI / 2.0)
 	# clear windows between white pillars; the inside is visible
 	for wz in [-3.9, -2.6, -1.3, 0.0, 1.3, 2.6, 3.9]:
 		for wx in [-1.32, 1.32]:
 			_box(_bus, Vector3(0.06, 0.92, 1.12), Vector3(wx, 2.58, wz),
-				Color(0.35, 0.55, 0.68, 0.16))
+				Color(0.1, 0.16, 0.22, 0.45))
 	for pz in [-4.62, -3.25, -1.95, -0.65, 0.65, 1.95, 3.25, 4.62]:
 		for wx in [-1.325, 1.325]:
 			_box(_bus, Vector3(0.07, 1.08, 0.18), Vector3(wx, 2.58, pz),
@@ -12242,19 +13745,28 @@ func _build_bus() -> void:
 		Color(0.15, 0.55, 0.9))
 	_bus_roof_face(_bus, Vector3(0, 3.29, -3.2),
 		Color(0.2, 0.72, 0.35))
-	_sign("トーマスランド", Vector3(0, 3.48, -1.68),
-		Color(0.85, 0.15, 0.2), _bus, 0.5)
+	_flat_sign("THOMAS LAND", Vector3(0, 3.36, -1.68),
+		Color(0.85, 0.15, 0.2), _bus, 0.5).rotation.x = -PI / 2.0
+	_flat_sign("THOMAS LAND", Vector3(0, 1.38, 4.88),
+		Color(0.95, 0.95, 0.95), _bus, 0.3)
 	# roof air-conditioner pod and vents
 	_box(_bus, Vector3(1.25, 0.12, 1.55), Vector3(0, 3.32, 2.75),
 		Color(0.92, 0.94, 0.96))
 	for vent_x in [-0.38, 0.0, 0.38]:
 		_cylinder(_bus, 0.11, 0.05, Vector3(vent_x, 3.4, 2.35),
 			Color(0.78, 0.82, 0.86))
+	for slot_i in 5:
+		_box(_bus, Vector3(0.95, 0.04, 0.09),
+			Vector3(0, 3.39, 2.95 + float(slot_i) * 0.16),
+			Color(0.72, 0.76, 0.8))
+	for edge_x in [-1.36, 1.36]:
+		_box(_bus, Vector3(0.06, 0.14, 5.4),
+			Vector3(edge_x, 3.1, 0.9), Color(0.12, 0.72, 0.32))
 	# big dark windshield, black band and red front bumper
 	_box(_bus, Vector3(2.38, 1.05, 0.08), Vector3(0, 2.52, 4.78),
-		Color(0.35, 0.55, 0.68, 0.16))
-	_box(_bus, Vector3(2.5, 0.34, 0.09), Vector3(0, 3.18, 4.79),
-		Color(0.08, 0.1, 0.14))
+		Color(0.1, 0.16, 0.22, 0.55))
+	_box(_bus, Vector3(2.62, 0.34, 0.12), Vector3(0, 3.18, 4.79),
+		Color(0.98, 0.78, 0.08))
 	_box(_bus, Vector3(2.55, 0.62, 0.1), Vector3(0, 0.82, 4.79),
 		Color(0.88, 0.16, 0.2))
 	_box(_bus, Vector3(0.72, 0.28, 0.06), Vector3(0, 1.35, 4.82),
@@ -12264,9 +13776,14 @@ func _build_bus() -> void:
 			Color(1.0, 0.95, 0.75), true)
 	# rear window and colourful tail panel
 	_box(_bus, Vector3(2.15, 0.78, 0.08), Vector3(0, 2.62, -4.78),
-		Color(0.35, 0.55, 0.68, 0.18))
+		Color(0.1, 0.16, 0.22, 0.55))
 	_box(_bus, Vector3(2.45, 1.05, 0.08), Vector3(0, 1.35, -4.79),
-		Color(0.98, 0.78, 0.12))
+		Color(0.96, 0.97, 0.98))
+	for tail_x in [-1.18, 1.18]:
+		_box(_bus, Vector3(0.18, 0.55, 0.06),
+			Vector3(tail_x, 1.25, -4.86), Color(0.9, 0.2, 0.2), true)
+		_box(_bus, Vector3(0.18, 0.25, 0.06),
+			Vector3(tail_x, 0.82, -4.86), Color(1.0, 0.95, 0.8), true)
 	for rear_face in [[-0.62, Color(0.15, 0.55, 0.9)],
 			[0.62, Color(0.2, 0.72, 0.35)]]:
 		_box(_bus, Vector3(0.78, 0.82, 0.05),
@@ -12288,15 +13805,15 @@ func _build_bus() -> void:
 			Color(0.08, 0.09, 0.12))
 	# passenger door beside the seat next to the driver
 	_bus_door = _box(_bus, Vector3(0.1, 2.3, 1.15),
-		Vector3(1.34, 1.55, 2.6), Color(0.96, 0.97, 0.98))
+		Vector3(1.34, 1.55, 2.6), Color(0.08, 0.1, 0.14))
 	_box(_bus_door, Vector3(0.06, 0.95, 0.95), Vector3(0.06, 0.48, 0),
 		Color(0.35, 0.55, 0.68, 0.18))
 	_box(_bus_door, Vector3(0.06, 0.72, 0.95), Vector3(0.06, -0.68, 0),
 		Color(0.15, 0.55, 0.9))
 	_sign("ドア", Vector3(1.55, 3.0, 2.6), Color(0.3, 0.55, 0.85),
 		_bus, 0.5)
-	_bus_dest_sign = _sign("%sゆき" % BUS_DESTS[_bus_dest_i],
-		Vector3(0, 3.35, 4.9), Color(1.0, 0.85, 0.3), _bus, 0.55)
+	_bus_dest_sign = _flat_sign("%sゆき" % BUS_DESTS[_bus_dest_i],
+		Vector3(0, 3.2, 4.88), Color(0.1, 0.2, 0.5), _bus, 0.42)
 	for wz in [-3.2, 3.2]:
 		for wx in [-1.25, 1.25]:
 			var wheel := _cylinder(_bus, 0.55, 0.35,
@@ -12396,15 +13913,54 @@ func _build_parking_garage() -> void:
 		Color(0.3, 0.55, 0.9), null, 0.9)
 
 
-func _bus_delayed_at(stop_i: int, minute: int) -> bool:
-	# the scheduled bus (9:50, then every 30 minutes) has not
-	# come: somebody is waiting at this stop, the departure
-	# time has passed, and no bus is at the stop
+func _bus_key(bus_node: Node3D) -> String:
+	return "bus" if bus_node == _bus else "route_bus"
+
+
+func _mark_bus_departed(bus_node: Node3D, stop_i: int,
+		scheduled_dep: int) -> void:
+	_bus_departures["%s:%d" % [_bus_key(bus_node), stop_i]] = scheduled_dep
+
+
+func _bus_departed_stop(bus_node: Node3D, stop_i: int,
+		scheduled_dep: int) -> bool:
+	return int(_bus_departures.get(
+		"%s:%d" % [_bus_key(bus_node), stop_i], -1)) == scheduled_dep
+
+
+func _update_bus_departure_tracking() -> void:
+	# remember when a bus actually leaves a stop, so the screen
+	# timetable can tell a late departure from one that has gone
+	var minute := int(_park_minutes)
+	for bus_node in [_bus, _route_bus]:
+		if bus_node == null:
+			continue
+		var key := _bus_key(bus_node)
+		var current := -1
+		for stop_i in BUS_STOPS.size():
+			if bus_node.position.distance_to(BUS_STOPS[stop_i]) < 20.0:
+				current = stop_i
+				break
+		var previous := int(_bus_at_stop.get(key, -1))
+		if previous >= 0 and current != previous and minute >= 590:
+			var last_dep := 590 + int((minute - 590) / 30) * 30
+			var scheduled_dep := last_dep
+			if minute - last_dep > 10 and last_dep + 30 - minute <= 10:
+				scheduled_dep = last_dep + 30
+			_mark_bus_departed(bus_node, previous, scheduled_dep)
+		_bus_at_stop[key] = current
+
+
+func _bus_delay_status(stop_i: int, minute: int) -> int:
+	# 0 = on time / already departed, 1 = departure is late,
+	# 2 = the bus never came. The scheduled departures are
+	# 9:50, then every 30 minutes, and somebody must be waiting
+	# at this stop for either notice to show.
 	if minute < 592 or minute > 1430:
-		return false
+		return 0
 	var last_dep := 590 + int((minute - 590) / 30) * 30
 	if minute - last_dep < 2:
-		return false
+		return 0
 	var waiting := false
 	for npc in _npcs:
 		if int(npc.get("bus_waiting", -1)) == stop_i \
@@ -12412,19 +13968,55 @@ func _bus_delayed_at(stop_i: int, minute: int) -> bool:
 			waiting = true
 			break
 	if not waiting:
-		return false
+		return 0
+	# a bus that has already left this stop is no longer a late
+	# departure here; a bus still at the stop has not departed yet
+	var bus_at_stop := false
 	for bus_node in [_bus, _route_bus]:
-		if bus_node != null and bus_node.position.distance_to(
-				BUS_STOPS[stop_i]) < 20.0:
-			return false
-	return true
+		if bus_node == null:
+			continue
+		if bus_node.position.distance_to(BUS_STOPS[stop_i]) < 20.0:
+			bus_at_stop = true
+		elif _bus_departed_stop(bus_node, stop_i, last_dep):
+			return 0
+	# fifteen minutes after the scheduled departure, a bus that
+	# still has not reached the stop is not coming at all
+	if minute - last_dep >= 15 and not bus_at_stop:
+		return 2
+	return 1
 
 
 func _update_bus_timetables() -> void:
 	var minute := int(_park_minutes)
+	# an earthquake that hits while the player is driving a bus
+	# suspends bus service on every screen timetable until the
+	# shaking and the safety inspection are over
+	if _quake_stage in ["shaking", "inspecting"] \
+			and _vehicle_kind in ["bus", "route_bus"]:
+		_bus_quake_suspended = true
+		_bus_quake_resumed = false
+	elif _quake_stage == "delayed" and _bus_quake_suspended:
+		# inspection over: service has resumed, with delays
+		_bus_quake_resumed = true
+		_bus_quake_suspended = false
+	elif _quake_stage != "delayed":
+		_bus_quake_resumed = false
+		if _quake_stage not in ["shaking", "inspecting"]:
+			_bus_quake_suspended = false
+	var quake_suspended := _bus_quake_suspended \
+		and _quake_stage in ["shaking", "inspecting"]
+	var quake_resumed := _bus_quake_resumed \
+		and _quake_stage == "delayed"
 	var delayed := ""
 	for stop_i in _bus_timetable_labels.size():
-		delayed += "1" if _bus_delayed_at(stop_i, minute) else "0"
+		# during the restaurant fire, buses turn back at the
+		# ゆうえんちこうえん stop instead of going on to the park
+		delayed += "6" if stop_i == 2 \
+				and _fire_stage == "extinguishing" \
+			else "5" if stop_i == 2 and _fire_stage != "" \
+			else "4" if quake_resumed \
+			else "3" if quake_suspended \
+			else str(_bus_delay_status(stop_i, minute))
 	if minute == _bus_timetable_minute and delayed == _bus_timetable_delayed \
 			and not _bus_timetable_labels.is_empty() \
 			and _bus_timetable_labels[0].text.length() > 10:
@@ -12433,8 +14025,22 @@ func _update_bus_timetables() -> void:
 	_bus_timetable_delayed = delayed
 	for stop_i in _bus_timetable_labels.size():
 		var lines: Array[String] = ["🚌 時刻表 %s" % BUS_DESTS[stop_i]]
-		if delayed[stop_i] == "1":
-			lines.append("⚠️ バスが遅れてます")
+		if delayed[stop_i] == "6":
+			lines.append("🚒 ただいまの時間は消防車が")
+			lines.append("火を消しています")
+		elif delayed[stop_i] == "5":
+			lines.append("⚠️ この先は火事です。")
+			lines.append("折り返しをします")
+		elif delayed[stop_i] == "4":
+			lines.append("⚠️ バスの運転が再開されました。")
+			lines.append("遅れが発生しています")
+		elif delayed[stop_i] == "3":
+			lines.append("❌ 地震のため運転見合わせです")
+		elif delayed[stop_i] == "2":
+			lines.append("⚠️ バスが来ません。")
+			lines.append("次のバス停でお待ちください")
+		elif delayed[stop_i] == "1":
+			lines.append("⚠️ バスの出発が遅れてます")
 		var shown := 0
 		var dep := 590
 		while dep <= 1430 and shown < 4:
@@ -12476,6 +14082,7 @@ func _bus_map_point(world: Vector3) -> Vector3:
 
 func _update_bus_maps() -> void:
 	# the red and blue dots on every bus map follow the buses
+	_update_bus_hud_map()
 	if _bus == null or _route_bus == null:
 		return
 	for markers in _bus_map_markers:
@@ -12557,12 +14164,16 @@ func _build_bus_stops() -> void:
 		var pos: Vector3 = stop[0]
 		_cylinder(self, 0.07, 2.8, pos + Vector3(0, 1.4, 0),
 			Color(0.35, 0.38, 0.42))
-		_box(self, Vector3(1.5, 0.9, 0.12), pos + Vector3(0, 2.9, 0),
+		_box(self, Vector3(1.9, 1.5, 0.12), pos + Vector3(0, 2.9, 0),
 			Color(0.25, 0.55, 0.9))
-		_sign("🚏 バス停", pos + Vector3(0, 3.6, 0.1),
-			Color(0.15, 0.45, 0.9), null, 1.1)
-		_sign(stop[1], pos + Vector3(0, 2.55, 0.1),
-			Color(1, 1, 1), null, 0.5)
+		_flat_sign("🚏 バス停", pos + Vector3(0, 3.25, 0.1),
+			Color(1, 1, 1), self, 0.62, 0.0)
+		_flat_sign("🚏 バス停", pos + Vector3(0, 3.25, -0.1),
+			Color(1, 1, 1), self, 0.62, PI)
+		_flat_sign(stop[1], pos + Vector3(0, 2.58, 0.1),
+			Color(1, 1, 1), self, 0.45, 0.0)
+		_flat_sign(stop[1], pos + Vector3(0, 2.58, -0.1),
+			Color(1, 1, 1), self, 0.45, PI)
 		if stop[1] == "ゆうえんち入口":
 			_sign("🚌 バス待ちの列 →", pos + Vector3(-2.2, 1.7, 1.6),
 				Color(0.15, 0.45, 0.9), null, 0.65)
@@ -12577,8 +14188,8 @@ func _build_bus_stops() -> void:
 		screen.material_override = _mat(Color(0.75, 0.95, 1.0), true)
 		_box(machine, Vector3(0.5, 0.08, 0.06), Vector3(0, 0.72, 0.3),
 			Color(0.15, 0.2, 0.3))
-		_sign("🎫 切符", Vector3(0, 1.95, 0.2),
-			Color(0.15, 0.45, 0.9), machine, 0.7)
+		_flat_sign("🎫 切符", Vector3(0, 1.72, 0.2),
+			Color(0.15, 0.45, 0.9), machine, 0.55, 0.0)
 		_bus_ticket_machines.append(machine)
 		# screen timetable at every bus stop
 		var board := Node3D.new()
@@ -12620,6 +14231,53 @@ func _build_bus_stops() -> void:
 		_tree(centre + Vector3(0, 0.3, 0), 1.3)
 		_sign("🔄 駅前ロータリー", centre + Vector3(0, 5.2, 0),
 			Color(0.3, 0.55, 0.85), null, 1.0)
+
+
+func _build_bus_road_route() -> void:
+	# orange bus route line on the roads, shown while driving
+	# a bus: entrance -> station -> park -> town -> garage
+	_bus_road_route_root = Node3D.new()
+	_bus_road_route_root.visible = false
+	add_child(_bus_road_route_root)
+	var route_color := Color(1.0, 0.55, 0.1)
+	var segments := [
+		[Vector3(8, 0, 66), Vector3(0, 0, 66)],
+		[Vector3(0, 0, 66), Vector3(0, 0, 1012)],
+		[Vector3(0, 0, 92), Vector3(-18, 0, 92)],
+		[Vector3(0, 0, 1012), Vector3(-30, 0, 1012)],
+		[Vector3(0, 0, 1012), Vector3(0, 0, 1954)],
+		[Vector3(0, 0, 1954), Vector3(-18, 0, 1954)],
+		[Vector3(0, 0, 1954), Vector3(0, 0, 1966)],
+		[Vector3(0, 0, 1966), Vector3(40, 0, 1966)],
+		[Vector3(40, 0, 1966), Vector3(40, 0, 1972)],
+	]
+	for segment in segments:
+		var a: Vector3 = segment[0]
+		var b: Vector3 = segment[1]
+		var length := a.distance_to(b)
+		var line := _box(_bus_road_route_root,
+			Vector3(0.65, 0.1, length),
+			(a + b) * 0.5 + Vector3(0, 0.13, 0),
+			route_color, true)
+		line.rotation.y = atan2(b.x - a.x, b.z - a.z)
+		_bus_road_route_segments += 1
+		# chevron arrows along the route
+		var arrow_count := maxi(1, int(length / 90.0))
+		for arrow_i in arrow_count:
+			var t := (float(arrow_i) + 0.5) / float(arrow_count)
+			var centre := a.lerp(b, t) + Vector3(0, 0.16, 0)
+			var heading := atan2(b.x - a.x, b.z - a.z)
+			for side in [-1.0, 1.0]:
+				var wing := _box(_bus_road_route_root,
+					Vector3(0.45, 0.1, 2.6), centre,
+					Color(1.0, 0.8, 0.2), true)
+				wing.rotation.y = heading + side * 0.7
+				wing.position += Vector3(
+					sin(heading + side * 0.7),
+					0, cos(heading + side * 0.7)) * -0.9
+	for stop_i in BUS_STOPS.size():
+		_sign("🚌 バスルート", BUS_STOPS[stop_i] + Vector3(0, 4.6, 0),
+			Color(0.95, 0.45, 0.05), _bus_road_route_root, 0.75)
 
 
 func _build_underground_bus_parking() -> void:
@@ -12808,9 +14466,50 @@ func _build_shinkansen() -> void:
 		# The only opening is where the escalator and stairs arrive.
 		var glass := Color(0.62, 0.82, 0.95, 0.42)
 		var rail_blue := Color(0.1, 0.42, 0.85)
+		# platform screen doors on the track side: one sliding
+		# double door in front of each car, fixed glass between
+		var door_x := x + 1.95
+		var seg_start := -31.0
+		for car_i in 6:
+			var door_z := -22.5 + float(car_i) * 9.0
+			var seg_len: float = (door_z - 1.15) - seg_start
+			if seg_len > 0.05:
+				_solid_box(Vector3(door_x, 7.95,
+					end_z + seg_start + seg_len / 2.0),
+					Vector3(0.16, 2.1, seg_len), glass)
+			seg_start = door_z + 1.15
+			var leaves: Array = []
+			for leaf_side in [-1.0, 1.0]:
+				var leaf := _solid_box(Vector3(door_x, 7.92,
+					end_z + door_z + leaf_side * 0.57),
+					Vector3(0.14, 2.04, 1.14),
+					Color(0.75, 0.9, 0.98, 0.55))
+				_box(leaf, Vector3(0.2, 0.22, 1.14),
+					Vector3(0, 0.95, 0), rail_blue)
+				_box(leaf, Vector3(0.2, 0.22, 1.14),
+					Vector3(0, -0.95, 0), rail_blue)
+				_box(leaf, Vector3(0.2, 2.04, 0.14),
+					Vector3(0, 0, -leaf_side * 0.5), rail_blue)
+				_box(leaf, Vector3(0.2, 0.3, 1.14),
+					Vector3(0, 0.1, 0), Color(0.98, 0.85, 0.3))
+				leaves.append(leaf)
+			_shinkansen_doors.append({"end_z": end_z,
+				"z": end_z + door_z, "leaves": leaves})
+			_sign("%d号車" % (car_i + 1),
+				Vector3(door_x + 0.35, 9.45, end_z + door_z),
+				rail_blue, null, 0.55)
+		var tail_len: float = 31.0 - seg_start
+		if tail_len > 0.05:
+			_solid_box(Vector3(door_x, 7.95,
+				end_z + seg_start + tail_len / 2.0),
+				Vector3(0.16, 2.1, tail_len), glass)
+		_sign("🚪 ホームドア", Vector3(door_x + 0.35, 9.45, end_z + 28.5),
+			rail_blue, null, 0.6)
 		for fence_x in [x + 1.95, x + 6.55]:
-			_shinkansen_safety_panels.append(_solid_box(
-				Vector3(fence_x, 7.95, end_z), Vector3(0.16, 2.1, 62), glass))
+			if fence_x > x + 3.0:
+				_shinkansen_safety_panels.append(_solid_box(
+					Vector3(fence_x, 7.95, end_z),
+					Vector3(0.16, 2.1, 62), glass))
 			_box(self, Vector3(0.24, 0.18, 62), Vector3(fence_x, 9.05, end_z),
 				rail_blue)
 			_box(self, Vector3(0.2, 0.16, 62), Vector3(fence_x, 8.0, end_z),
@@ -12918,9 +14617,30 @@ func _try_board_shinkansen() -> bool:
 	return true
 
 
+func _update_shinkansen_doors(delta: float) -> void:
+	# platform doors open while the train is stopped at that
+	# station, and close again before it departs
+	for end_z in [80.0, 1946.0]:
+		var want_open := _shinkansen != null \
+			and absf(_shinkansen.position.z - end_z) < 1.0 \
+			and _shinkansen_dwell > 2.2
+		var t: float = move_toward(
+			float(_shinkansen_door_open[end_z]),
+			1.0 if want_open else 0.0, delta * 0.9)
+		_shinkansen_door_open[end_z] = t
+	for door in _shinkansen_doors:
+		var open_t: float = float(
+			_shinkansen_door_open[float(door["end_z"])])
+		for leaf_i in 2:
+			var leaf_side := -1.0 if leaf_i == 0 else 1.0
+			(door["leaves"][leaf_i] as Node3D).position.z = \
+				float(door["z"]) + leaf_side * (0.57 + open_t * 1.05)
+
+
 func _update_shinkansen(delta: float) -> void:
 	if _shinkansen == null:
 		return
+	_update_shinkansen_doors(delta)
 	if _quake_stage == "shaking":
 		return
 	if _shinkansen_dwell > 0.0:
@@ -13190,10 +14910,22 @@ func _build_new_towns() -> void:
 	var towns := [
 		[Vector3(300, 0, 1000), "ひがし町"],
 		[Vector3(-300, 0, 1000), "にし町"],
-		[Vector3(0, 0, -400), "きた町"],
+		[Vector3(-160, 0, -400), "きた町"],
 	]
+	# solid ground under every town, joined to the park ground by a
+	# land strip under the east-west road, so no town floats
+	_solid_box(Vector3(0, -0.53, 1000), Vector3(720, 1, 40),
+		Color(0.39, 0.69, 0.41))
+	_town_ground_count += 1
+	# land strip west to きた町, clear of the hidden interior sets
+	_solid_box(Vector3(-85, -0.53, -400), Vector3(190, 1, 40),
+		Color(0.39, 0.69, 0.41))
+	_town_ground_count += 1
 	for town in towns:
 		var base: Vector3 = town[0]
+		_solid_box(Vector3(base.x, -0.52, base.z), Vector3(110, 1, 110),
+			Color(0.4, 0.7, 0.42))
+		_town_ground_count += 1
 		_box(self, Vector3(90, 0.08, 12), base + Vector3(0, 0.04, 0),
 			Color(0.5, 0.52, 0.56))
 		_box(self, Vector3(12, 0.08, 90), base + Vector3(0, 0.04, 0),
@@ -13217,13 +14949,36 @@ func _build_new_towns() -> void:
 			_box(self, Vector3(2.2, 3.4, 0.3),
 				base + Vector3(hx, 1.7, hz + (5.1 if hz < 0 else -5.1)),
 				Color(0.45, 0.32, 0.22))
-		_sign("🏘️ " + town[1], base + Vector3(0, 10, 0),
-			Color(0.3, 0.55, 0.85), null, 1.6)
+		# town name and various signs, all on poles from the ground
+		_ground_sign("🏘️ " + town[1], base + Vector3(9, 0, -9),
+			Color(1, 1, 1), 0.85, Color(0.3, 0.55, 0.85))
+		_ground_sign("止まれ", base + Vector3(-8, 0, 8),
+			Color(1, 1, 1), 0.7, Color(0.85, 0.2, 0.2))
+		_ground_sign("⚠️ 横断歩道", base + Vector3(-8, 0, -8),
+			Color(0.15, 0.15, 0.15), 0.62, Color(0.98, 0.8, 0.2))
+		_ground_sign("徐行", base + Vector3(18, 0, 8),
+			Color(0.15, 0.15, 0.15), 0.7, Color(0.98, 0.8, 0.2))
+		_ground_sign("⚠️ 子ども注意", base + Vector3(-18, 0, 8),
+			Color(0.15, 0.15, 0.15), 0.62, Color(0.98, 0.8, 0.2))
+		_ground_sign("🅿️ 駐車場", base + Vector3(18, 0, -8),
+			Color(1, 1, 1), 0.7, Color(0.2, 0.45, 0.85))
+		# crosswalk stripes on all four arms of the intersection
+		for stripe in range(-4, 5, 2):
+			_box(self, Vector3(1, 0.1, 2.4),
+				base + Vector3(stripe, 0.06, -9), Color(0.98, 0.98, 0.95))
+			_box(self, Vector3(1, 0.1, 2.4),
+				base + Vector3(stripe, 0.06, 9), Color(0.98, 0.98, 0.95))
+			_box(self, Vector3(2.4, 0.1, 1),
+				base + Vector3(-9, 0.06, stripe), Color(0.98, 0.98, 0.95))
+			_box(self, Vector3(2.4, 0.1, 1),
+				base + Vector3(9, 0.06, stripe), Color(0.98, 0.98, 0.95))
 		_make_signal(base + Vector3(10, 0, 10), randf() * 20.0)
 	# roads from the park area toward the new towns
 	_box(self, Vector3(620, 0.07, 10), Vector3(0, 0.035, 1000),
 		Color(0.52, 0.54, 0.58))
 	_box(self, Vector3(10, 0.07, 360), Vector3(0, 0.035, -220),
+		Color(0.52, 0.54, 0.58))
+	_box(self, Vector3(170, 0.07, 10), Vector3(-80, 0.035, -400),
 		Color(0.52, 0.54, 0.58))
 	# railway signals along the line
 	for sig_z in range(200, 1900, 300):
@@ -13235,8 +14990,491 @@ func _build_new_towns() -> void:
 			Color(0.9, 0.2, 0.2), Vector3.ONE, true)
 		_sphere(self, 0.18, Vector3(4.5, 10.3, sig_z - 0.25),
 			Color(0.2, 0.9, 0.4), Vector3.ONE, true)
-		_sign("鉄道信号", Vector3(4.5, 11.8, sig_z),
+		_sign("鉄道信号", Vector3(4.5, 10.6, sig_z - 0.45),
 			Color(0.85, 0.4, 0.3), null, 0.6)
+
+
+func _build_fire_stations() -> void:
+	# fire stations near the entrance front, by ゆうえんちこうえん
+	# and in まち, each with a fire truck in an open garage bay
+	for station in [
+			[Vector3(50, 0, 100), PI, "入口前消防署"],
+			[Vector3(-38, 0, 1052), PI, "こうえん消防署"],
+			[Vector3(-38, 0, 1916), 0.0, "まち消防署"]]:
+		_build_fire_station(station[0], station[1], station[2])
+
+
+func _build_fire_station(base: Vector3, rot_y: float,
+		station_name: String) -> void:
+	var root := Node3D.new()
+	root.position = base
+	root.rotation.y = rot_y
+	add_child(root)
+	_fire_stations.append([root, station_name])
+	var wall := Color(0.96, 0.92, 0.86)
+	var red := Color(0.85, 0.22, 0.2)
+	# concrete apron in front of the garage
+	_solid_box(Vector3(0, 0.05, 2), Vector3(20, 0.1, 18),
+		Color(0.72, 0.73, 0.75), root)
+	_solid_box(Vector3(0, 0.05, -1), Vector3(16, 0.1, 10),
+		Color(0.78, 0.78, 0.8), root)
+	for stripe_x in [-3.5, 3.5]:
+		_box(root, Vector3(5.4, 0.12, 0.5), Vector3(stripe_x, 0.07, 9.5),
+			red)
+	# building shell: back and side walls, front pillars and lintel
+	# around two open garage bays, so the truck can be seen inside
+	_solid_box(Vector3(0, 3, -6), Vector3(16, 6, 0.4), wall, root)
+	for side_x in [-8.0, 8.0]:
+		_solid_box(Vector3(side_x, 3, -1), Vector3(0.4, 6, 10), wall, root)
+		for win_z in [-3.5, 0.5]:
+			_box(root, Vector3(0.1, 1.5, 1.8),
+				Vector3(side_x + signf(side_x) * 0.25, 3.8, win_z),
+				Color(0.62, 0.82, 0.95), true)
+	for pillar_x in [-7.0, 0.0, 7.0]:
+		_solid_box(Vector3(pillar_x, 3, 4), Vector3(2, 6, 0.4), wall, root)
+	_solid_box(Vector3(0, 5.1, 4), Vector3(12, 1.8, 0.4), wall, root)
+	_box(root, Vector3(16.4, 0.7, 0.2), Vector3(0, 4.35, 4.25), red)
+	_box(root, Vector3(17, 0.5, 11), Vector3(0, 6.25, -1),
+		Color(0.62, 0.3, 0.26))
+	# station sign on the front wall, name under it
+	_box(root, Vector3(10, 1.3, 0.25), Vector3(0, 5.35, 4.3),
+		Color(0.98, 0.98, 0.96))
+	_flat_sign("🚒 消防署", Vector3(0, 5.35, 4.48), red, root, 0.95, 0.0)
+	_flat_sign(station_name, Vector3(0, 4.35, 4.42),
+		Color(1, 1, 1), root, 0.5, 0.0)
+	# half-open shutters over both bays
+	for bay_x in [-3.5, 3.5]:
+		_box(root, Vector3(4.9, 1.15, 0.15), Vector3(bay_x, 3.65, 4.05),
+			Color(0.78, 0.8, 0.84))
+		for line_i in 3:
+			_box(root, Vector3(4.9, 0.08, 0.17),
+				Vector3(bay_x, 3.3 + line_i * 0.35, 4.05),
+				Color(0.55, 0.57, 0.62))
+	# interior: ceiling lights, lockers, hose rack, fire pole
+	for light_x in [-3.5, 3.5]:
+		_box(root, Vector3(2.2, 0.08, 1.0), Vector3(light_x, 5.85, -1),
+			Color(1.0, 0.94, 0.75), true)
+	for locker_i in 4:
+		_solid_box(Vector3(4.6 + locker_i * 0.85, 1.0, -5.5),
+			Vector3(0.75, 2.0, 0.5),
+			Color(0.3, 0.45, 0.7) if locker_i % 2 == 0
+			else Color(0.85, 0.35, 0.3), root)
+	for hose_i in 3:
+		var hose := _cylinder(root, 0.55, 0.3,
+			Vector3(-6.5 + hose_i * 1.5, 1.6, -5.55),
+			Color(0.95, 0.8, 0.35))
+		hose.rotation.x = PI / 2.0
+	_cylinder(root, 0.09, 5.6, Vector3(6.8, 2.8, -4.2),
+		Color(0.85, 0.68, 0.3))
+	# hose-drying tower beside the building, with a ladder
+	_solid_box(Vector3(9.6, 6, -4), Vector3(3, 12, 3),
+		Color(0.92, 0.86, 0.78), root)
+	_box(root, Vector3(3.6, 0.5, 3.6), Vector3(9.6, 12.25, -4),
+		Color(0.62, 0.3, 0.26))
+	for win_y in [3.0, 6.0, 9.0]:
+		_box(root, Vector3(1.2, 1.6, 0.1), Vector3(9.6, win_y, -2.45),
+			Color(0.62, 0.82, 0.95), true)
+	for rail_x in [9.15, 10.05]:
+		_cylinder(root, 0.05, 11.0, Vector3(rail_x, 5.5, -2.35),
+			Color(0.45, 0.48, 0.55))
+	for rung_i in 16:
+		_box(root, Vector3(0.9, 0.07, 0.07),
+			Vector3(9.6, 0.6 + rung_i * 0.65, -2.35),
+			Color(0.45, 0.48, 0.55))
+	_flat_sign("ホース塔", Vector3(9.6, 10.8, -2.4), red, root, 0.5, 0.0)
+	# fire truck in the left bay, facing out
+	var truck := Node3D.new()
+	truck.position = Vector3(-3.5, 0.1, 0)
+	root.add_child(truck)
+	_solid_box(Vector3(0, 0.75, 0), Vector3(2.6, 0.5, 7),
+		Color(0.45, 0.12, 0.12), truck)
+	_solid_box(Vector3(0, 1.95, -1.3), Vector3(2.7, 1.9, 4.4), red, truck)
+	_solid_box(Vector3(0, 1.8, 2.25), Vector3(2.6, 1.7, 2.3), red, truck)
+	_box(truck, Vector3(2.3, 0.85, 0.1), Vector3(0, 2.25, 3.42),
+		Color(0.55, 0.78, 0.95), true)
+	for side_x in [-1.36, 1.36]:
+		_box(truck, Vector3(0.06, 0.45, 6.6), Vector3(side_x, 1.55, 0),
+			Color(0.98, 0.98, 0.96))
+		_flat_sign("消防", Vector3(side_x + signf(side_x) * 0.05, 2.2, -1.3),
+			Color(1, 1, 1), truck, 0.75,
+			PI / 2.0 if side_x > 0 else -PI / 2.0)
+	for wheel_x in [-1.3, 1.3]:
+		for wheel_z in [-2.3, 2.3]:
+			var wheel := _cylinder(truck, 0.55, 0.35,
+				Vector3(wheel_x, 0.55, wheel_z), Color(0.12, 0.12, 0.14))
+			wheel.rotation.z = PI / 2.0
+			var hub := _cylinder(truck, 0.24, 0.38,
+				Vector3(wheel_x, 0.55, wheel_z), Color(0.8, 0.82, 0.85))
+			hub.rotation.z = PI / 2.0
+	# ladder on the truck roof
+	for rail_x in [-0.5, 0.5]:
+		_box(truck, Vector3(0.12, 0.12, 5.6), Vector3(rail_x, 3.1, -0.6),
+			Color(0.82, 0.84, 0.88))
+	for rung_i in 8:
+		_box(truck, Vector3(1.1, 0.08, 0.12),
+			Vector3(0, 3.1, -3.1 + rung_i * 0.72),
+			Color(0.82, 0.84, 0.88))
+	for lamp_x in [-0.85, 0.85]:
+		_sphere(truck, 0.2, Vector3(lamp_x, 2.85, 3.3),
+			Color(1.0, 0.25, 0.2), Vector3.ONE, true)
+		_sphere(truck, 0.17, Vector3(lamp_x, 1.25, 3.45),
+			Color(1.0, 0.95, 0.7), Vector3.ONE, true)
+	# equipment in the right bay and on the apron
+	for cone_pos in [Vector3(2.2, 0, 6.5), Vector3(4.8, 0, 6.5),
+			Vector3(3.5, 0, 8.5)]:
+		_cylinder(root, 0.32, 0.75, cone_pos + Vector3(0, 0.38, 0),
+			Color(0.95, 0.5, 0.18), 0.08)
+		_box(root, Vector3(0.55, 0.08, 0.55), cone_pos + Vector3(0, 0.04, 0),
+			Color(0.85, 0.4, 0.15))
+	var reel := _cylinder(root, 0.7, 0.45, Vector3(6.3, 0.75, 1.5),
+		Color(0.95, 0.8, 0.35))
+	reel.rotation.z = PI / 2.0
+	_cylinder(root, 0.22, 0.85, Vector3(-7.2, 0.43, 7.5), red)
+	_sphere(root, 0.28, Vector3(-7.2, 0.95, 7.5), red)
+	# two firefighters on the apron
+	for person_pos in [Vector3(1.8, 0, 7.8), Vector3(5.4, 0, 5.2)]:
+		var parts := _build_character(root, Color(0.22, 0.3, 0.55),
+			Color(0.2, 0.22, 0.35), true)
+		var person: Node3D = parts["root"]
+		person.position = person_pos + Vector3(0, 0.1, 0)
+	# grounded sign at the apron corner
+	var sign_world := base + Basis(Vector3.UP, rot_y) * Vector3(-9, 0, 8)
+	_ground_sign("🚒 消防署", sign_world, red, 0.7,
+		Color(0.98, 0.98, 0.96), rot_y)
+
+
+func _build_model_shop() -> void:
+	# 🚃 鉄道模型の店 in front of the entrance, south-east across the
+	# entrance road from the visitor parking lot and west of the
+	# entrance-front fire station. The shopfront faces north toward
+	# the entrance; a crosswalk and forecourt lead to its door.
+	var base := Vector3(18, 0, 99.5)
+	var root := Node3D.new()
+	root.position = base
+	add_child(root)
+	_model_shop = root
+	var path_color := Color(0.92, 0.82, 0.62)
+	_box(self, Vector3(24, 0.08, 7), Vector3(18, 0.04, 90.5), path_color)
+	_box(self, Vector3(5, 0.09, 15), Vector3(18, 0.045, 84), path_color)
+	for stripe_x in [15.8, 17.1, 18.4, 19.7, 21.0]:
+		_box(self, Vector3(0.75, 0.1, 6.4), Vector3(stripe_x, 0.07, 84),
+			Color(0.98, 0.98, 0.95))
+	_ground_sign("🚃 鉄道模型の店", Vector3(27.2, 0, 90.5),
+		Color(0.12, 0.38, 0.78), 0.62)
+	var wall := Color(0.97, 0.94, 0.87)
+	var blue := Color(0.12, 0.42, 0.82)
+	var wood := Color(0.62, 0.42, 0.26)
+	var glass := Color(0.62, 0.85, 0.98, 0.38)
+	# floor, back and side walls
+	_solid_box(Vector3(0, 0.05, 0), Vector3(15, 0.1, 12),
+		Color(0.78, 0.79, 0.8), root)
+	_box(root, Vector3(13.6, 0.06, 10.6), Vector3(0, 0.13, 0),
+		Color(0.82, 0.68, 0.48))
+	_solid_box(Vector3(0, 2.6, 5.5), Vector3(14, 5.2, 0.4), wall, root)
+	for side_x in [-7.0, 7.0]:
+		_solid_box(Vector3(side_x, 2.6, 0), Vector3(0.4, 5.2, 11), wall, root)
+		for win_z in [-3.2, 0.0, 3.2]:
+			_box(root, Vector3(0.1, 1.7, 2.0),
+				Vector3(side_x + signf(side_x) * 0.24, 3.15, win_z),
+				glass, true)
+	# shopfront: display windows either side of a wide open doorway
+	for side_x in [-4.5, 4.5]:
+		_solid_box(Vector3(side_x, 0.35, -5.5), Vector3(4.2, 0.7, 0.4),
+			wall, root)
+		_solid_box(Vector3(side_x, 1.95, -5.5), Vector3(4.2, 2.5, 0.16),
+			glass, root)
+		_box(root, Vector3(4.35, 0.16, 0.24), Vector3(side_x, 3.25, -5.5), blue)
+		# model trains in the window
+		_box(root, Vector3(3.7, 0.16, 0.7), Vector3(side_x, 0.82, -4.85), wood)
+		for i in 3:
+			var wx: float = side_x - 1.15 + float(i) * 1.15
+			_box(root, Vector3(0.92, 0.36, 0.42), Vector3(wx, 1.12, -4.85),
+				[Color(0.92, 0.94, 0.96), Color(0.3, 0.62, 0.38),
+				Color(0.9, 0.48, 0.2)][i])
+			_box(root, Vector3(0.94, 0.12, 0.44), Vector3(wx, 1.02, -4.85),
+				blue if i != 1 else Color(0.95, 0.55, 0.2))
+	for pillar_x in [-6.8, -2.25, 2.25, 6.8]:
+		_solid_box(Vector3(pillar_x, 2.6, -5.5), Vector3(0.45, 5.2, 0.45),
+			wall, root)
+	# sliding glass doors, held open with a 2.4 m gap to walk through
+	for door_x in [-1.8, 1.8]:
+		_solid_box(Vector3(door_x, 1.6, -5.5), Vector3(1.2, 3.2, 0.12),
+			glass, root)
+		_box(root, Vector3(0.1, 1.1, 0.08), Vector3(door_x, 1.55, -5.62), blue)
+	_solid_box(Vector3(0, 4.35, -5.5), Vector3(14, 1.7, 0.4), wall, root)
+	_box(root, Vector3(11.4, 1.3, 0.24), Vector3(0, 4.55, -5.78),
+		Color(0.98, 0.98, 0.96))
+	_flat_sign("🚃 鉄道模型の店", Vector3(0, 4.55, -5.94), blue, root, 0.92, PI)
+	# striped awning over the shopfront
+	for i in 14:
+		var awning := _box(root, Vector3(1.0, 0.16, 1.8),
+			Vector3(-6.5 + float(i), 3.42, -6.25),
+			blue if i % 2 == 0 else Color(0.98, 0.98, 0.96))
+		awning.rotation.x = -0.16
+	# roof, with a big model train on top so it reads from the entrance
+	_box(root, Vector3(15, 0.5, 12), Vector3(0, 5.45, 0), blue)
+	_box(root, Vector3(4.8, 1.0, 1.25), Vector3(0, 6.25, -3.7),
+		Color(0.93, 0.95, 0.97))
+	_box(root, Vector3(4.85, 0.28, 1.3), Vector3(0, 6.02, -3.7), blue)
+	for win_x in [-1.7, -0.6, 0.6, 1.7]:
+		_box(root, Vector3(0.72, 0.42, 0.08), Vector3(win_x, 6.42, -4.36), glass, true)
+	for wheel_x in [-1.65, 1.65]:
+		var wheel := _cylinder(root, 0.42, 0.24, Vector3(wheel_x, 5.82, -3.7),
+			Color(0.14, 0.14, 0.17))
+		wheel.rotation.x = PI / 2.0
+	# shelves of model trains along both side walls and the back wall
+	var model_colors := [Color(0.92, 0.94, 0.96), Color(0.3, 0.62, 0.38),
+		Color(0.9, 0.48, 0.2), Color(0.35, 0.55, 0.9),
+		Color(0.85, 0.3, 0.3), Color(0.95, 0.78, 0.25)]
+	for side_x in [-6.15, 6.15]:
+		for shelf_z in [-2.6, 1.2]:
+			_solid_box(Vector3(side_x, 1.25, shelf_z),
+				Vector3(1.15, 2.5, 3.2), wood, root)
+			for row in 3:
+				var shelf_y := 0.55 + float(row) * 0.78
+				_box(root, Vector3(0.14, 0.12, 3.0),
+					Vector3(side_x - signf(side_x) * 0.62, shelf_y, shelf_z),
+					Color(0.42, 0.28, 0.18))
+				for i in 3:
+					var model_z: float = shelf_z - 1.0 + float(i)
+					var model_x: float = side_x - signf(side_x) * 0.68
+					_box(root, Vector3(0.55, 0.36, 0.74),
+						Vector3(model_x, shelf_y + 0.26, model_z),
+						model_colors[(row * 3 + i
+						+ (0 if side_x < 0 else 3)) % model_colors.size()])
+					_box(root, Vector3(0.57, 0.11, 0.76),
+						Vector3(model_x, shelf_y + 0.16, model_z), blue)
+	for shelf_x in [-4.2, 0.0, 4.2]:
+		_solid_box(Vector3(shelf_x, 1.4, 5.05), Vector3(3.5, 2.8, 0.7), wood, root)
+		for row in 3:
+			var shelf_y := 0.62 + float(row) * 0.82
+			for i in 3:
+				_box(root, Vector3(0.88, 0.38, 0.45),
+					Vector3(shelf_x - 1.05 + float(i) * 1.05,
+					shelf_y + 0.25, 4.62),
+					model_colors[(row + i + int(absf(shelf_x))) % model_colors.size()])
+	_flat_sign("🚄 新幹線", Vector3(-4.2, 3.55, 5.24), blue, root, 0.58, PI)
+	_flat_sign("🚂 蒸気機関車", Vector3(0, 3.55, 5.24),
+		Color(0.35, 0.25, 0.18), root, 0.58, PI)
+	_flat_sign("🚃 通勤電車", Vector3(4.2, 3.55, 5.24),
+		Color(0.2, 0.55, 0.35), root, 0.58, PI)
+	_flat_sign("Nゲージ", Vector3(-5.52, 2.85, -0.7), blue, root, 0.55, PI / 2.0)
+	_flat_sign("HOゲージ", Vector3(5.52, 2.85, -0.7), blue, root, 0.55, -PI / 2.0)
+	# two display tables with a clear aisle between them to the counter
+	for table_x in [-3.7, 3.7]:
+		_solid_box(Vector3(table_x, 0.78, 0.7), Vector3(3.6, 0.22, 2.8),
+			Color(0.45, 0.68, 0.42) if table_x < 0 else wood, root)
+		for leg_x in [-1.55, 1.55]:
+			for leg_z in [-1.15, 1.15]:
+				_box(root, Vector3(0.18, 0.72, 0.18),
+					Vector3(table_x + leg_x, 0.36, 0.7 + leg_z),
+					Color(0.4, 0.3, 0.22))
+	# oval layout track on the west table, with a train running on it
+	for i in 32:
+		var a := TAU * float(i) / 32.0
+		var sleeper := _box(root, Vector3(0.34, 0.045, 0.13),
+			Vector3(-3.7 + cos(a) * 1.45, 0.92, 0.7 + sin(a) * 0.95),
+			Color(0.36, 0.28, 0.2))
+		sleeper.rotation.y = -a
+	_box(root, Vector3(0.9, 0.35, 0.7), Vector3(-3.7, 1.08, 0.7),
+		Color(0.92, 0.85, 0.72))  # tiny station in the middle
+	_box(root, Vector3(1.05, 0.14, 0.85), Vector3(-3.7, 1.32, 0.7),
+		Color(0.8, 0.35, 0.3))
+	_model_shop_layout_train = Node3D.new()
+	root.add_child(_model_shop_layout_train)
+	_box(_model_shop_layout_train, Vector3(0.38, 0.3, 1.05), Vector3.ZERO,
+		Color(0.3, 0.62, 0.38))
+	_box(_model_shop_layout_train, Vector3(0.4, 0.12, 1.07),
+		Vector3(0, -0.08, 0), Color(0.95, 0.55, 0.2))
+	_box(_model_shop_layout_train, Vector3(0.32, 0.2, 0.34),
+		Vector3(0, 0.24, -0.28), Color(0.2, 0.35, 0.3))
+	for wheel_z in [-0.34, 0.34]:
+		var layout_wheel := _cylinder(_model_shop_layout_train, 0.11, 0.42,
+			Vector3(0, -0.2, wheel_z), Color(0.14, 0.14, 0.17))
+		layout_wheel.rotation.z = PI / 2.0
+	# stationary models and boxes on the east table
+	for i in 6:
+		var mx := 2.75 + float(i % 3) * 0.95
+		var mz := 0.05 + float(i / 3) * 1.25
+		_box(root, Vector3(0.78, 0.36, 0.44), Vector3(mx, 1.08, mz),
+			model_colors[i % model_colors.size()])
+		_box(root, Vector3(0.8, 0.12, 0.46), Vector3(mx, 0.97, mz), blue)
+	# counter, glass case, register and the clerk behind it
+	_solid_box(Vector3(0, 0.55, 3.2), Vector3(5.2, 1.1, 1.0), wood, root)
+	_box(root, Vector3(5.4, 0.16, 1.15), Vector3(0, 1.16, 3.2),
+		Color(0.78, 0.6, 0.4))
+	_solid_box(Vector3(-1.45, 1.48, 3.2), Vector3(2.2, 0.55, 0.75), glass, root)
+	_box(root, Vector3(1.7, 0.3, 0.42), Vector3(-1.45, 1.42, 3.2),
+		Color(0.92, 0.94, 0.96))
+	_box(root, Vector3(1.72, 0.12, 0.44), Vector3(-1.45, 1.32, 3.2), blue)
+	_box(root, Vector3(0.85, 0.62, 0.65), Vector3(1.65, 1.55, 3.25),
+		Color(0.25, 0.32, 0.42))
+	_box(root, Vector3(0.62, 0.36, 0.06), Vector3(1.65, 1.72, 2.9),
+		Color(0.75, 0.95, 1.0), true)
+	_flat_sign("E/Yで買う", Vector3(0, 1.72, 2.62),
+		Color(0.85, 0.4, 0.15), root, 0.55, PI)
+	var clerk_parts := _build_character(root, blue, Color(0.25, 0.3, 0.5), true)
+	var clerk: Node3D = clerk_parts["root"]
+	clerk.position = Vector3(0.7, 0.1, 4.25)
+	clerk.rotation.y = PI
+	_sign("店員さん", Vector3(0, 2.35, 0), blue, clerk, 0.62)
+	_model_shop_clerk_speech = _sign("いらっしゃいませ！",
+		Vector3(0, 2.9, 0), Color(0.85, 0.4, 0.2), clerk, 0.58)
+	# ceiling lights so the interior reads at night too
+	for light_x in [-3.5, 3.5]:
+		_box(root, Vector3(2.4, 0.1, 1.0), Vector3(light_x, 5.05, 0),
+			Color(1.0, 0.94, 0.75), true)
+	var shop_light := OmniLight3D.new()
+	shop_light.position = Vector3(0, 4.3, 0)
+	shop_light.light_color = Color(1.0, 0.92, 0.76)
+	shop_light.light_energy = 0.85
+	shop_light.omni_range = 13.0
+	shop_light.shadow_enabled = false
+	root.add_child(shop_light)
+	_update_model_shop(0.0)
+
+
+func _update_model_shop(delta: float) -> void:
+	if _model_shop_layout_train == null:
+		return
+	_model_shop_layout_t += delta * 0.85
+	var a := _model_shop_layout_t
+	_model_shop_layout_train.position = Vector3(
+		-3.7 + cos(a) * 1.45, 1.13, 0.7 + sin(a) * 0.95)
+	var tangent := Vector3(-sin(a) * 1.45, 0, cos(a) * 0.95)
+	_model_shop_layout_train.rotation.y = atan2(tangent.x, tangent.z)
+
+
+func _buy_model_train() -> bool:
+	# E/Y at the counter: buy a railway model and carry it in hand
+	if _state != "play" or _vehicle_kind != "" or _in_bus_kind != "":
+		return false
+	var p := _player.global_position
+	if p.distance_to(Vector3(18, 0, 102.2)) > 2.4 or p.z > 103.0:
+		return false
+	var models := ["新幹線", "蒸気機関車", "通勤電車", "貨物列車"]
+	var model_name: String = models[_model_train_count % models.size()]
+	_model_train_count += 1
+	if _player_model_train != null:
+		_player_model_train.visible = true
+	if _model_shop_clerk_speech != null:
+		_model_shop_clerk_speech.text = "%sですね。ありがとうございます！" % model_name
+	_update_items_label()
+	_show_prompt("🚃 %sの鉄道模型を買いました（%d個目）" % [
+		model_name, _model_train_count], 4.0)
+	_play_sfx("chime", -6.0)
+	return true
+
+
+func _build_muse_holiday() -> void:
+	# 「ミューズさんの休日」: Muse spends a day off in the park,
+	# like the holiday video: allowance envelope, fire-station visit,
+	# a model train, playing in the park, cake at the restaurant
+	var parts := _build_character(self, Color(0.45, 0.75, 0.95),
+		Color(0.3, 0.35, 0.6), true)
+	_muse_holiday = parts["root"]
+	_muse_holiday_umbrella = _make_umbrella(_muse_holiday,
+		Color(0.95, 0.6, 0.75))
+	_muse_holiday.position = Vector3(3, 0, 52)
+	_sign("ミューズさん（休日中）", Vector3(0, 2.35, 0),
+		Color(0.2, 0.5, 0.9), _muse_holiday, 0.75)
+	_muse_speech = _sign("💌 お小遣いをもらったよ！", Vector3(0, 2.95, 0),
+		Color(0.9, 0.4, 0.6), _muse_holiday, 0.65)
+	# allowance envelope in hand
+	_muse_envelope = Node3D.new()
+	_muse_envelope.position = Vector3(0.48, 0.95, 0.38)
+	_muse_holiday.add_child(_muse_envelope)
+	_box(_muse_envelope, Vector3(0.52, 0.36, 0.05), Vector3.ZERO,
+		Color(0.98, 0.95, 0.88))
+	_box(_muse_envelope, Vector3(0.52, 0.1, 0.06), Vector3(0, 0.12, 0),
+		Color(0.95, 0.6, 0.65))
+	# model train bought on the way
+	_muse_model = Node3D.new()
+	_muse_model.position = Vector3(-0.48, 0.95, 0.38)
+	_muse_holiday.add_child(_muse_model)
+	_box(_muse_model, Vector3(0.62, 0.3, 0.3), Vector3.ZERO,
+		Color(0.35, 0.65, 0.4))
+	_box(_muse_model, Vector3(0.62, 0.12, 0.32), Vector3(0, -0.05, 0),
+		Color(0.95, 0.55, 0.25))
+	for wheel_x in [-0.2, 0.2]:
+		var wheel := _cylinder(_muse_model, 0.09, 0.34,
+			Vector3(wheel_x, -0.2, 0), Color(0.15, 0.15, 0.18))
+		wheel.rotation.x = PI / 2.0
+	_muse_model.visible = false
+	# cake at the restaurant
+	_muse_cake = Node3D.new()
+	_muse_cake.position = Vector3(0.48, 1.0, 0.42)
+	_muse_holiday.add_child(_muse_cake)
+	_cylinder(_muse_cake, 0.3, 0.06, Vector3(0, -0.12, 0),
+		Color(0.95, 0.95, 0.98))
+	_cylinder(_muse_cake, 0.24, 0.22, Vector3.ZERO,
+		Color(0.98, 0.9, 0.82))
+	_cylinder(_muse_cake, 0.25, 0.08, Vector3(0, 0.13, 0),
+		Color(0.98, 0.65, 0.75))
+	_sphere(_muse_cake, 0.09, Vector3(0, 0.24, 0), Color(0.9, 0.25, 0.3))
+	_muse_cake.visible = false
+	# [position, dwell seconds, speech, prop: 0 envelope 1 model 2 cake]
+	_muse_route = [
+		[Vector3(3, 0, 52), 6.0, "💌 お小遣いをもらったよ！", 0],
+		[Vector3(3, 0, 68), 0.0, "", 0],
+		[Vector3(20, 0, 82), 0.0, "", 0],
+		[Vector3(47, 0, 90), 7.0, "🚒 消防署見学！かっこいい！", 0],
+		[Vector3(20, 0, 82), 0.0, "", 0],
+		[Vector3(18, 0, 90), 0.0, "", 0],
+		[Vector3(18, 0, 101.3), 7.0, "🚃 鉄道模型の店で電車の模型を買ったよ！", 1],
+		[Vector3(18, 0, 90), 0.0, "", 1],
+		[Vector3(3, 0, 68), 0.0, "", 1],
+		[Vector3(3, 0, 52), 0.0, "", 1],
+		[Vector3(0, 0, 44), 0.0, "", 1],
+		[Vector3(0, 0, 34), 0.0, "", 1],
+		[Vector3(7, 0, 24), 6.0, "🎡 遊園地で遊ぶよ！", 1],
+		[Vector3(7, 0, 10), 0.0, "", 1],
+		[Vector3(-14, 0, 10), 0.0, "", 1],
+		[Vector3(-24, 0, 18), 0.0, "", 1],
+		[Vector3(-36, 0, 18), 0.0, "", 1],
+		[Vector3(-47, 0, 18), 8.0, "🍰 ケーキおいしい！", 2],
+		[Vector3(-36, 0, 18), 0.0, "", 1],
+		[Vector3(-24, 0, 18), 0.0, "", 1],
+		[Vector3(-14, 0, 10), 0.0, "", 1],
+		[Vector3(7, 0, 10), 0.0, "", 1],
+		[Vector3(7, 0, 24), 0.0, "", 1],
+		[Vector3(0, 0, 34), 0.0, "", 1],
+		[Vector3(0, 0, 44), 0.0, "", 1],
+		[Vector3(3, 0, 52), 6.0, "💖 今日はありがとう！", 1],
+	]
+	_muse_route_i = 1
+	_muse_dwell = 6.0
+
+
+func _update_muse_holiday(delta: float) -> void:
+	if _muse_holiday == null or _muse_route.is_empty():
+		return
+	if _muse_dwell > 0.0:
+		_muse_dwell -= delta
+		_muse_holiday.position.y = absf(sin(_elapsed * 3.0)) * 0.06
+		return
+	_muse_holiday.position.y = 0.0
+	var entry: Array = _muse_route[_muse_route_i]
+	var target: Vector3 = entry[0]
+	var to_target := target - _muse_holiday.position
+	to_target.y = 0.0
+	var dist := to_target.length()
+	if dist < 0.25:
+		_muse_holiday.position.x = target.x
+		_muse_holiday.position.z = target.z
+		_muse_dwell = float(entry[1])
+		if String(entry[2]) != "":
+			_muse_speech.text = String(entry[2])
+		var prop := int(entry[3])
+		_muse_envelope.visible = prop == 0
+		_muse_model.visible = prop >= 1
+		_muse_cake.visible = prop == 2
+		_muse_route_i = (_muse_route_i + 1) % _muse_route.size()
+		return
+	var step := to_target.normalized() * minf(dist, delta * 2.4)
+	_muse_holiday.position += step
+	_muse_holiday.rotation.y = atan2(to_target.x, to_target.z)
+	_muse_holiday.position.y = absf(sin(_elapsed * 7.0)) * 0.05
 
 
 func _build_nishi_line() -> void:
@@ -13252,10 +15490,10 @@ func _build_nishi_line() -> void:
 	# nishi town station
 	_box(self, Vector3(36, 0.8, 5), Vector3(-300, 6.5, 1009),
 		Color(0.72, 0.74, 0.78))
-	_sign("にし町駅", Vector3(-300, 10.5, 1009),
-		Color(0.3, 0.55, 0.85), null, 1.2)
-	_sign("ゆうえんち線 にし町線直通", Vector3(-160, 10, 1004),
-		Color(0.85, 0.45, 0.3), null, 1.1)
+	_ground_sign("にし町駅", Vector3(-300, 6.9, 1010.5),
+		Color(1, 1, 1), 0.8, Color(0.3, 0.55, 0.85))
+	_ground_sign("ゆうえんち線 にし町線直通", Vector3(-160, 0, 1014),
+		Color(0.8, 0.38, 0.22), 0.65)
 	_nishi_train = Node3D.new()
 	add_child(_nishi_train)
 	for car_i in 3:
@@ -13288,8 +15526,8 @@ func _build_nishi_line() -> void:
 	_sign("増結3両（こうえん駅で連結）", Vector3(0, 4.6, 0),
 		Color(0.3, 0.55, 0.85), _coupled_unit, 0.8)
 	_coupled_unit.position = Vector3(-40, 6.4, 1012)
-	_sign("こうえん駅で連結・切り離し", Vector3(-40, 12, 1004),
-		Color(0.85, 0.45, 0.3), null, 1.0)
+	_ground_sign("こうえん駅で連結・切り離し", Vector3(-40, 0, 1014),
+		Color(0.8, 0.38, 0.22), 0.65)
 
 
 func _update_nishi_line(delta: float) -> void:
@@ -13388,7 +15626,7 @@ func _build_route_bus() -> void:
 	for wz in [-3.55, -2.15, -0.75, 0.65, 2.05, 3.45]:
 		for wx in [-1.32, 1.32]:
 			_box(_route_bus, Vector3(0.06, 0.88, 1.18),
-				Vector3(wx, 2.58, wz), Color(0.35, 0.55, 0.68, 0.16))
+				Vector3(wx, 2.58, wz), Color(0.1, 0.16, 0.22, 0.45))
 	for pz in [-4.35, -2.85, -1.45, -0.05, 1.35, 2.75, 4.2]:
 		for wx in [-1.325, 1.325]:
 			_box(_route_bus, Vector3(0.07, 1.02, 0.16),
@@ -13412,10 +15650,29 @@ func _build_route_bus() -> void:
 	# front destination band, windshield and wipers
 	_box(_route_bus, Vector3(2.5, 0.42, 0.09), Vector3(0, 3.12, 4.55),
 		Color(0.98, 0.78, 0.1))
-	_route_dest_sign = _sign("%sゆき" % BUS_DESTS[_route_dest_i],
-		Vector3(0, 3.14, 4.68), Color(0.08, 0.3, 0.72), _route_bus, 0.5)
+	_flat_sign("THOMAS TOWN ♿", Vector3(0, 3.14, 4.62),
+		Color(0.08, 0.3, 0.72), _route_bus, 0.44)
+	_route_dest_sign = _flat_sign("%sゆき" % BUS_DESTS[_route_dest_i],
+		Vector3(0, 2.78, 4.62), Color(1.0, 0.85, 0.3), _route_bus, 0.4)
+	_flat_sign("ISUZU", Vector3(0, 0.62, 4.7),
+		Color(0.95, 0.95, 0.95), _route_bus, 0.28)
+	_box(_route_bus, Vector3(0.09, 0.95, 0.05), Vector3(0, 2.45, 4.6),
+		Color(0.05, 0.42, 0.82))
+	for front_face in [[-0.68, Color(0.2, 0.72, 0.35)],
+			[0.0, Color(0.15, 0.55, 0.9)],
+			[0.68, Color(0.9, 0.25, 0.25)]]:
+		var fdisc := _cylinder(_route_bus, 0.21, 0.05,
+			Vector3(front_face[0], 1.28, 4.63),
+			Color(0.84, 0.86, 0.88))
+		fdisc.rotation.x = PI / 2.0
+		_box(_route_bus, Vector3(0.5, 0.16, 0.04),
+			Vector3(front_face[0], 1.02, 4.62), front_face[1])
 	_box(_route_bus, Vector3(2.35, 0.95, 0.08), Vector3(0, 2.45, 4.55),
-		Color(0.35, 0.55, 0.68, 0.16))
+		Color(0.1, 0.16, 0.22, 0.55))
+	for wiper_x in [-0.45, 0.45]:
+		var wiper := _box(_route_bus, Vector3(0.05, 0.85, 0.04),
+			Vector3(wiper_x, 2.35, 4.62), Color(0.05, 0.06, 0.08))
+		wiper.rotation.z = signf(wiper_x) * 0.5
 	_box(_route_bus, Vector3(2.45, 0.72, 0.09), Vector3(0, 1.25, 4.56),
 		Color(0.15, 0.65, 0.95))
 	for hx in [-0.92, 0.92]:
@@ -13426,9 +15683,21 @@ func _build_route_bus() -> void:
 		Color(0.15, 0.62, 0.35))
 	# rear window and painted tail
 	_box(_route_bus, Vector3(2.1, 0.72, 0.08), Vector3(0, 2.62, -4.55),
-		Color(0.35, 0.55, 0.68, 0.18))
+		Color(0.1, 0.16, 0.22, 0.55))
 	_box(_route_bus, Vector3(2.4, 0.95, 0.08), Vector3(0, 1.32, -4.56),
 		Color(0.15, 0.65, 0.95))
+	for rear_face2 in [[-0.68, Color(0.9, 0.25, 0.25)],
+			[0.0, Color(0.15, 0.55, 0.9)],
+			[0.68, Color(0.98, 0.62, 0.15)]]:
+		var rdisc := _cylinder(_route_bus, 0.21, 0.05,
+			Vector3(rear_face2[0], 1.4, -4.63),
+			Color(0.84, 0.86, 0.88))
+		rdisc.rotation.x = PI / 2.0
+		_box(_route_bus, Vector3(0.5, 0.16, 0.04),
+			Vector3(rear_face2[0], 1.14, -4.62), rear_face2[1])
+	for tail_x2 in [-1.12, 1.12]:
+		_box(_route_bus, Vector3(0.2, 0.4, 0.06),
+			Vector3(tail_x2, 1.05, -4.62), Color(0.9, 0.2, 0.2), true)
 	# mirrors
 	for mx in [-1.5, 1.5]:
 		_box(_route_bus, Vector3(0.4, 0.07, 0.07),
@@ -14142,9 +16411,24 @@ func _update_vehicle(delta: float) -> void:
 	node.position += forward.normalized() * _vehicle_speed * delta
 	node.position.x = clampf(node.position.x, -340.0, 340.0)
 	node.position.z = clampf(node.position.z, -460.0, 2060.0)
-	# 西町トンネル walls stop vehicles too
+	# 西町トンネル walls stop vehicles too. The three emergency
+	# parking bays are widened alcoves they can pull into, and
+	# the emergency exit at the back of each bay stays usable.
+	var in_tunnel_bay := false
+	for bay_z in [500.0, 1004.0, 1500.0]:
+		if absf(node.position.z - bay_z) <= 15.0 \
+				and node.position.x > -87.6 \
+				and node.position.x < -79.0:
+			in_tunnel_bay = true
+			node.position.x = minf(node.position.x, -82.0)
+			node.position.z = clampf(node.position.z,
+				bay_z - 13.5, bay_z + 13.5)
 	if node.position.z > 118.0 and node.position.z < 1958.0 \
-			and node.position.x > -99.0 and node.position.x < -85.0:
+			and node.position.x > -99.0 and node.position.x < -85.0 \
+			and not in_tunnel_bay \
+			and absf(node.position.z - 500.0) > 3.5 \
+			and absf(node.position.z - 1004.0) > 3.5 \
+			and absf(node.position.z - 1500.0) > 3.5:
 		node.position.x = clampf(node.position.x, -96.4, -87.6)
 	node.position.y = move_toward(node.position.y,
 		_ground_height(node.position), delta * 14.0)
@@ -14400,6 +16684,8 @@ func _board_or_exit() -> void:
 		return
 	if _try_bus_ticket_machine():
 		return
+	if _buy_model_train():
+		return
 	if _in_bus_kind != "" and _toggle_bus_interior():
 		return
 	if _garage_elevator():
@@ -14419,6 +16705,10 @@ func _board_or_exit() -> void:
 	if _try_omikuji():
 		return
 	if _toggle_hotel():
+		return
+	if _toggle_muse_home():
+		return
+	if _play_with_muse():
 		return
 	if _toggle_kenta_home():
 		return
@@ -14620,7 +16910,23 @@ func _board_or_exit() -> void:
 			_play_sfx("depart")
 			_show_prompt("ゴーカート！ WASD/スティックで運転、E/Yで降りる", 3.0)
 		_:
-			_start_ride(attraction["kind"])
+			if attraction["kind"] == "train" \
+					and (_loco_depot_state != "ring" or _loco_derailed \
+						or _loco_trial_run):
+				var loco_text := "🚂 園内汽車は車庫を出発しています"
+				if _loco_derailed:
+					loco_text = "🚂 脱線のため、園内汽車には乗れません"
+				elif _loco_trial_run:
+					loco_text = "🚂 試運転中のため、園内汽車には乗れません"
+				if _loco_rain_suspended:
+					loco_text = "🚂 雨が強まったため、園内の機関車は運休です"
+				elif _loco_depot_state == "returning":
+					loco_text = "🚂 園内汽車は車庫に戻っています"
+				elif _loco_depot_state == "depot":
+					loco_text = "🚂 園内汽車は車庫でおやすみ中です"
+				_show_prompt(loco_text, 3.5)
+			else:
+				_start_ride(attraction["kind"])
 
 
 func _format_time(seconds: float) -> String:
@@ -15290,6 +17596,8 @@ func _update_items_label() -> void:
 		"（振っています）" if _flag_mode == 2 else "",
 		"（出しています）" if _hose_out else "（4キー）",
 		"　🎫 切符×%d" % _ticket_count if _ticket_count > 0 else ""] \
+		+ ("　🚃 鉄道模型×%d" % _model_train_count
+			if _model_train_count > 0 else "") \
 		+ ("　🎁 " + _login_item_text
 			+ ("（おもちゃ箱）" if _login_stored else "")
 			if _login_item_text != "" else "")
@@ -15363,11 +17671,27 @@ func _set_umbrella(open: bool, announce := false) -> void:
 		_play_sfx("chime", -10.0)
 
 
+func _building_indoors(pos: Vector3) -> bool:
+	# the railway model shop in front of the entrance
+	if pos.x > 10.8 and pos.x < 25.2 and pos.z > 93.8 and pos.z < 105.2:
+		return true
+	# the three fire-station garages: [base x, base z, front sign]
+	# the building spans x +-8 and local z -6..4; the entrance-front
+	# and park stations face north (rotated PI), the town one south
+	for station in [[50.0, 100.0, -1.0], [-38.0, 1052.0, -1.0],
+			[-38.0, 1916.0, 1.0]]:
+		var local_z: float = (pos.z - station[1]) * station[2]
+		if absf(pos.x - station[0]) < 8.0 \
+				and local_z > -6.0 and local_z < 4.0:
+			return true
+	return false
+
+
 func _player_indoors() -> bool:
 	if _in_bus_kind != "" or _vehicle_kind in ["bus", "route_bus", "car"]:
 		return true
 	if _in_house or _hotel_stage != "" or _tower_floor != "" \
-			or _in_haunted:
+			or _in_haunted or _in_muse_home or _in_kenta_home:
 		return true
 	if _state in ["rail", "driver", "limited", "limited_driver",
 			"nishimachi", "nishimachi_driver", "shinkansen",
@@ -15379,7 +17703,7 @@ func _player_indoors() -> bool:
 		return true
 	if pos.z > 118.0 and pos.z < 1958.0 and pos.x > -99.0 and pos.x < -85.0:
 		return true
-	return false
+	return _building_indoors(pos)
 
 
 func _update_umbrella_indoors() -> void:
@@ -15410,6 +17734,22 @@ func _update_umbrella_indoors() -> void:
 		if friend.has("umbrella"):
 			(friend["umbrella"] as Node3D).visible = raining \
 				and not friends_indoors
+	# Muse too: following Muse closes hers in her room, in a bus
+	# seat, on a train and inside the model shop / fire stations;
+	# holiday Muse closes hers inside the model shop she buys in
+	var muse_indoors := _in_bus_kind != "" \
+		or _vehicle_kind in ["bus", "route_bus"] \
+		or _state in ["rail", "driver", "limited", "limited_driver",
+			"nishimachi", "nishimachi_driver", "shinkansen",
+			"flight", "elevator"] or _in_house
+	if _muse_umbrella != null:
+		_muse_umbrella.visible = raining and _muse_following \
+			and not _in_muse_home and not muse_indoors \
+			and not _building_indoors(
+				_muse_home_char.global_position)
+	if _muse_holiday_umbrella != null:
+		_muse_holiday_umbrella.visible = raining \
+			and not _building_indoors(_muse_holiday.global_position)
 
 
 func _set_weather(weather: String, announce := true) -> void:
@@ -15470,6 +17810,33 @@ func _set_weather(weather: String, announce := true) -> void:
 		else:
 			_rain_player.stop()
 	_apply_weather_lighting()
+	# strong rain suspends the garden locomotive: chat notice
+	# and it returns to its depot until the rain eases
+	if _loco_rain_too_strong() and not _loco_rain_suspended \
+			and not _closing and not _closed:
+		_loco_rain_suspended = true
+		if _state == "ride" and _ride_kind == "train":
+			_finish_ride()
+		_bus_chat_queue.append(
+			"💬 ❌ 雨が強まったため、園内の機関車は、運休でございます。車両基地に戻ります")
+		_start_loco_return()
+	elif not _loco_rain_too_strong() and _loco_rain_suspended:
+		_loco_rain_suspended = false
+		_resume_loco_after_rain()
+	if weather == "disaster" and not _loco_disaster_stopped \
+			and not _closing and not _closed:
+		_loco_disaster_stopped = true
+		_loco_rain_suspended = true
+		if _state == "ride" and _ride_kind == "train":
+			_finish_ride()
+		_bus_chat_queue.append(
+			"💬 ❌ 災害級の大雨のため、園内の機関車は停止しています")
+	elif weather != "disaster" and _loco_disaster_stopped:
+		_loco_disaster_stopped = false
+		_bus_chat_queue.append(
+			"💬 ⚠️ 運転再開をしました。遅れが発生しています")
+		if _loco_rain_too_strong():
+			_start_loco_return()
 	if weather == "disaster" and not _early_closing \
 			and not _closing and not _closed:
 		# disaster rain: bring closing time forward and announce it
@@ -15753,6 +18120,7 @@ func _start_closing(quit_after: bool) -> void:
 	_closing = true
 	_closing_quit = quit_after
 	_closing_timer = 0.0
+	_start_loco_return()
 	_send_visitor_cars_back()
 	_start_staff_bus_home()
 	# let the player off anything they are riding / out of interiors
@@ -15807,7 +18175,7 @@ func _start_closing(quit_after: bool) -> void:
 			var side_x := 7.5 if root.position.x >= 0.0 else -7.5
 			if root.position.z < 18.0:
 				route.append(Vector3(
-					clampf(root.position.x, -28.0, 28.0), 0, 10))
+					clampf(root.position.x, -16.0, 16.0), 0, 10))
 			route.append(Vector3(side_x, 0, 18))
 			route.append(Vector3(lane, 0, 27))
 		elif root.position.z < 43.0:
@@ -15975,6 +18343,7 @@ func _reopen_park() -> void:
 	_move_park_clock_to_next_opening()
 	_refresh_snack_time()
 	_attraction_power = 1.0
+	_start_loco_leaving()
 	_gate_target_open = true
 	_closed_sign.visible = false
 	_set_park_lights(1.0)
@@ -16063,11 +18432,11 @@ func _train_place_text(center_z: float) -> String:
 
 func _operation_status_text() -> String:
 	if _quake_stage == "shaking" or _quake_stage == "inspecting":
-		return "⚠️ 運転見合わせ"
+		return "❌ 運転見合わせ"
 	if _quake_stage == "delayed" or _weather_train_delayed():
-		return "🕐 遅れ・徐行運転"
+		return "⚠️ 遅れ・徐行運転"
 	if _derail_train != "":
-		return "⚠️ 脱線・復旧作業中"
+		return "❌ 脱線・復旧作業中"
 	if _test_run_train != "":
 		return "🔧 試運転中・徐行"
 	if _rail_emergency:
@@ -16173,7 +18542,7 @@ func _rail_departure_text() -> String:
 	if _rail_cock_pulled:
 		return "非常用ドアコック使用中のため出発できません"
 	if _quake_train_suspended():
-		return "地震のため運転見合わせ中（出発未定）"
+		return "❌ 地震のため運転見合わせ中（出発未定）"
 	if _rail_emergency:
 		return "非常停止中のため出発できません"
 	if _rail_manual:
@@ -16194,7 +18563,7 @@ func _limited_departure_text() -> String:
 	if _limited_cock_pulled:
 		return "非常用ドアコック使用中のため出発できません"
 	if _quake_train_suspended():
-		return "地震のため運転見合わせ中（出発未定）"
+		return "❌ 地震のため運転見合わせ中（出発未定）"
 	if _rail_emergency:
 		return "非常停止中のため出発できません"
 	if _limited_manual:
@@ -16219,7 +18588,7 @@ func _nishimachi_departure_text() -> String:
 	if _nishimachi_cock_pulled:
 		return "非常用ドアコック使用中のため出発できません"
 	if _quake_train_suspended():
-		return "地震のため運転見合わせ中（出発未定）"
+		return "❌ 地震のため運転見合わせ中（出発未定）"
 	if _nishimachi_manual:
 		return "運転士が運転中です"
 	var station := "西町三丁目駅" if _nishimachi_x < -60.0 else "ゆうえんち駅"
@@ -16233,17 +18602,17 @@ func _update_phone() -> void:
 		return
 	var status := "✅ 通常運転"
 	if _quake_stage == "shaking":
-		status = "⚠️ 地震のため運転見合わせ（震度%s）" % _quake_intensity
+		status = "❌ 地震のため運転見合わせ（震度%s）" % _quake_intensity
 	elif _quake_stage == "inspecting":
-		status = "🔍 線路・園内点検のため運転見合わせ"
+		status = "❌ 線路・園内点検のため運転見合わせ"
 	elif _quake_stage == "delayed":
-		status = "🕐 地震の影響で%s遅れています（徐行運転）" \
+		status = "⚠️ 地震の影響で%s遅れています（徐行運転）" \
 			% _quake_delay_text()
 	elif _weather_train_delayed():
 		status = "🌧️ %sの影響で約%d分遅れています（徐行運転）" % [
 			_weather_name().substr(3), _weather_delay_minutes()]
 	elif _derail_train != "":
-		status = "⚠️ 脱線のため運転見合わせ（復旧作業中）"
+		status = "❌ 脱線のため運転見合わせ（復旧作業中）"
 	elif _test_run_train != "":
 		status = "🔧 試運転中（安全確認のため徐行）"
 	elif _rail_emergency:
@@ -16267,14 +18636,14 @@ func _update_phone() -> void:
 		"（災害級の大雨で早まります）" if _early_closing else "",
 		_weather_forecast_text(),
 		_train_place_text(_rail_center_z), int(_rail_speed * 3.6),
-		"・運転見合わせ" if _quake_train_suspended() else
-		"・遅れ" if _train_delayed() else
+		"・❌ 運転見合わせ" if _quake_train_suspended() else
+		"・⚠️ 遅れ" if _train_delayed() else
 		"・脱線復旧中" if _derail_train == "rail" else
 		"・試運転中" if _test_run_train == "rail" else "",
 		_rail_departure_text(),
 		_train_place_text(limited_z), int(_limited_speed * 3.6),
-		"・運転見合わせ" if _quake_train_suspended() else
-		"・遅れ" if _train_delayed() else
+		"・❌ 運転見合わせ" if _quake_train_suspended() else
+		"・⚠️ 遅れ" if _train_delayed() else
 		"・脱線復旧中" if _derail_train == "limited" else
 		"・試運転中" if _test_run_train == "limited" else "",
 		_limited_departure_text(), _nishimachi_departure_text(),
@@ -16332,7 +18701,8 @@ func _update_park_clock(delta: float) -> void:
 			_show_prompt("門を閉めます。みなさまは駅から電車でお帰りください", 5.0)
 		if _closing_timer > 300.0 or (all_boarded \
 				and _gate_open_amount <= 0.0 and _closing_timer > 16.0 \
-				and _rail_in_depot and _limited_state == "depot"):
+				and _rail_in_depot and _limited_state == "depot" \
+				and _loco_depot_state == "depot"):
 			_finish_closing()
 		return
 	if _closed:
@@ -16425,8 +18795,7 @@ func _process(delta: float) -> void:
 	_swing_angle += delta * (0.35 + swing_spin * 1.15) * attraction_power
 	_swing_rotor.rotation.y = -_swing_angle
 	_update_swing_chairs(swing_spin)
-	_train_angle += delta * 0.22 * attraction_power
-	_update_train()
+	_update_loco_depot(delta, attraction_power)
 	_update_loco_crossing(delta)
 	_update_railway(delta)
 	_update_limited(delta)
@@ -16437,6 +18806,9 @@ func _process(delta: float) -> void:
 	_update_train_walk(delta)
 	_update_kenta(delta)
 	_update_friends(delta)
+	_update_muse_holiday(delta)
+	_update_model_shop(delta)
+	_update_muse_home(delta)
 	_update_bus_passenger_seats()
 	_update_flight(delta)
 	_update_shinkansen(delta)
@@ -16662,6 +19034,7 @@ func _update_hud(delta: float) -> void:
 		_play_sfx("chime", -8.0)
 	_update_hide_seek(delta)
 	_update_hide_player(delta)
+	_update_bus_hud_map()
 	if _login_table_timer > 0.0:
 		_login_table_timer -= delta
 		if _login_table_timer <= 0.0 and _login_table_panel != null:
@@ -16847,12 +19220,18 @@ func _update_hud(delta: float) -> void:
 			if _prompt_timer <= 0.0:
 				_prompt_label.text = "E/Y 運転士になる（ドアの前では中に入れます）"
 			return
-		if p.x > -98.0 and p.x < -86.0 and p.z > 110.0 and p.z < 1972.0:
-			_location_label.text = "西町トンネル"
+		if p.x > -98.0 and p.x < -79.0 and p.z > 110.0 and p.z < 1972.0:
+			var in_bay := p.x >= -86.0 and (absf(p.z - 500.0) <= 17.0 \
+				or absf(p.z - 1004.0) <= 17.0 \
+				or absf(p.z - 1500.0) <= 17.0)
+			_location_label.text = "西町トンネル 非常駐車帯" if in_bay \
+				else "西町トンネル"
 			if _prompt_timer <= 0.0:
-				_prompt_label.text = "西町三丁目まで あと%dm・まちまで あと%dm" % [
-					int(maxf(p.z - 118.0, 0.0)),
-					int(maxf(1958.0 - p.z, 0.0))]
+				_prompt_label.text = "🅿️ 緊急のときはここに止めて、非常口から出られます" \
+					if in_bay else \
+					"西町三丁目まで あと%dm・まちまで あと%dm" % [
+						int(maxf(p.z - 118.0, 0.0)),
+						int(maxf(1958.0 - p.z, 0.0))]
 			return
 		var flush_button := _nearest_toilet_flush_button()
 		if not flush_button.is_empty():
@@ -17059,6 +19438,11 @@ func _update_hud(delta: float) -> void:
 			if _prompt_timer <= 0.0:
 				_prompt_label.text = "東のエレベーターでE/Y。乗っている間にE/Yで途中階に止まります"
 			return
+		if _in_muse_home:
+			_location_label.text = "🏢 ミューズさんのへや（10かい）"
+			if _prompt_timer <= 0.0:
+				_prompt_label.text = "ミューズさんの近くでSキー：一緒に遊ぶ／Gキー：入口や公園へ一緒に行く"
+			return
 		if _in_kenta_home:
 			_location_label.text = "🏢 健太の家（11かい）"
 			if _prompt_timer <= 0.0:
@@ -17067,7 +19451,9 @@ func _update_hud(delta: float) -> void:
 		if p.x > -46.0 and p.x < -14.0 and p.z > 1960.0:
 			_location_label.text = "🏢 ゆうえんちマンション（15階建て）"
 			if _prompt_timer <= 0.0:
-				_prompt_label.text = "E/Y エレベーターで健太の家（11かい）へ" \
+				_prompt_label.text = "E/Y エレベーターでミューズさんのへや（10かい）へ" \
+					if p.x > -36.5 and p.x < -32.5 and p.z > 1967.5 and p.z < 1971.8 \
+					else "E/Y エレベーターで健太の家（11かい）へ" \
 					if absf(p.x + 30.0) <= 2.2 and p.z > 1967.5 and p.z < 1971.8 \
 					else "E/Y 健太と話す・G じぶんのいえに誘う" if _kenta_near() and not _kenta_following else "G 健太とお別れする" if _kenta_near() \
 					else "15階建てのマンションです。入口から健太の家（11かい）へ行けます"
@@ -17076,6 +19462,37 @@ func _update_hud(delta: float) -> void:
 			_location_label.text = "ゆうえんちこうえん"
 			if _prompt_timer <= 0.0:
 				_prompt_label.text = "ブランコ・すべり台・トランポリン・シーソー・かくれんぼ"
+			return
+		if p.x > -30.0 and p.x < -10.0 and p.z > -19.0 and p.z < -10.0 \
+				and p.y < 3.0:
+			_location_label.text = "🚂 機関車の車庫"
+			if _prompt_timer <= 0.0:
+				match _loco_depot_state:
+					"ring":
+						_prompt_label.text = \
+							"お客さんが帰る頃、園内汽車がここへ戻ります"
+					"returning":
+						_prompt_label.text = "園内汽車が車庫へ戻っています"
+					"depot":
+						_prompt_label.text = "園内汽車は車庫でおやすみ中です"
+					_:
+						_prompt_label.text = "園内汽車が車庫を出発しています"
+			return
+		if p.x > 8.0 and p.x < 28.0 and p.z > 80.0 and p.z < 107.0 \
+				and p.y < 3.0:
+			_location_label.text = "🚃 鉄道模型の店"
+			if _prompt_timer <= 0.0:
+				if p.distance_to(Vector3(18, 0, 102.2)) <= 2.4 \
+						and p.z <= 103.0:
+					_prompt_label.text = "E/Y 鉄道模型を買う"
+				elif p.z >= 94.0:
+					_prompt_label.text = \
+						"棚の鉄道模型を見て、カウンターでE/Yを押すと買えます"
+				elif p.z >= 88.0:
+					_prompt_label.text = "入口は正面です"
+				else:
+					_prompt_label.text = \
+						"横断歩道を渡ると、鉄道模型の店です"
 			return
 		if p.z > 140.0 and p.z <= 1926.0:
 			_location_label.text = "まちへの道（あと%dm）" % int(1946 - p.z)
@@ -17260,7 +19677,7 @@ func _update_camera(delta: float) -> void:
 				_cam_pitch = clampf(_cam_pitch + look.y * delta * 1.7, 0.05, 1.15)
 		var forward := Vector3(-sin(_cam_yaw), 0, -cos(_cam_yaw))
 		var offset := Vector3(sin(_cam_yaw) * cos(_cam_pitch), sin(_cam_pitch),
-			cos(_cam_yaw) * cos(_cam_pitch)) * (1.35 if _in_bus_kind != "" else 2.8 if _in_haunted or _in_house or _hotel_stage != "" or _tower_floor != "" or _in_tower_lobby else _cam_dist)
+			cos(_cam_yaw) * cos(_cam_pitch)) * (1.35 if _in_bus_kind != "" else 2.8 if _in_haunted or _in_house or _hotel_stage != "" or _tower_floor != "" or _in_tower_lobby or _in_kenta_home or _in_muse_home else _cam_dist)
 		target_pos = _player.global_position + Vector3(0, 1.7, 0) + offset
 		look_pos = _player.global_position + Vector3(0, 1.5, 0) + forward * 1.6
 	if _cam_snap or _first_person:
@@ -17317,7 +19734,8 @@ func _read_move_input() -> Vector2:
 		ix += 1.0
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 		iz += 1.0
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+	if (Input.is_physical_key_pressed(KEY_S) and not _muse_home_near()) \
+			or Input.is_physical_key_pressed(KEY_DOWN):
 		iz -= 1.0
 	if not Input.get_connected_joypads().is_empty():
 		var stick := _stick_deadzone(Vector2(
@@ -17391,7 +19809,7 @@ func _update_player(delta: float) -> void:
 			local.x = clampf(local.x, -0.3, 0.3)
 		p = bus_node.to_global(local)
 		_vy = 0.0
-	elif _in_kenta_home:
+	elif _in_kenta_home or _in_muse_home:
 		p.x = clampf(p.x, -35.6, -24.4)
 		p.z = clampf(p.z, 1971.0, 1981.6)
 	elif _in_house:
@@ -17412,6 +19830,20 @@ func _update_player(delta: float) -> void:
 	elif _in_haunted:
 		p.x = clampf(p.x, -11.0, 11.0)
 		p.z = clampf(p.z, -429.0, -411.0)
+	elif p.z > 940.0 and p.z < 1060.0 and absf(p.x) > 60.0:
+		# east-west road and ひがし町 / にし町 on their ground
+		p.x = clampf(p.x, -358.0, 358.0)
+		if absf(p.x) > 240.0:
+			p.z = clampf(p.z, 948.0, 1052.0)
+		else:
+			p.z = clampf(p.z, 982.0, 1018.0)
+	elif p.z < -330.0 and p.x > -230.0 and p.x < 80.0:
+		# road west and きた町 on its ground, north of 北遊園地
+		p.x = clampf(p.x, -213.0, 53.0)
+		if p.x < -100.0:
+			p.z = clampf(p.z, -453.0, -347.0)
+		else:
+			p.z = clampf(p.z, -418.0, -332.0)
 	elif (p.z < -63.0 or p.x > 63.0) and p.x > -70.0:
 		# airport and 北遊園地
 		p.x = clampf(p.x, -65.0, 188.0)
@@ -17423,10 +19855,8 @@ func _update_player(delta: float) -> void:
 				and not (p.x > -98.0 and p.x < -86.0 and p.z > 110.0):
 			p.x = maxf(p.x, -117.0)
 			p.z = clampf(p.z, 59.0, 117.0)
-	# 西町トンネル walls: inside the tunnel (x=-92, walls at
-	# x=-97.8 and x=-86.2) the player cannot walk through them
-	if p.z > 118.0 and p.z < 1958.0 and p.x > -99.0 and p.x < -85.0:
-		p.x = clampf(p.x, -97.3, -86.7)
+	# 西町トンネル walls are solid boxes; no clamp here, so the
+	# emergency exits in the east wall can actually be used
 	if p.y < -2.0:
 		p = Vector3(0, 0.2, 44)
 	_player.global_position = p
@@ -20090,6 +22520,8 @@ func _run_bus_test() -> void:
 			-24.0 + float(i) * 3.2, 0, 2.0 + float(i % 3) * 4.0)
 	_start_closing(false)
 	for i in 4800:
+		_train_angle += 0.05 * 0.22
+		_update_loco_crossing(0.05)
 		_update_npcs(0.05)
 		_update_visitor_cars(0.05)
 	for i in _npcs.size():
@@ -20213,7 +22645,9 @@ func _run_bus_test() -> void:
 	var kenta_dist := (_kenta["root"] as Node3D).position.distance_to(
 		_player.global_position)
 	_teleport(Vector3(10, 0.2, 30))
-	for i in 120:
+	for i in 300:
+		_train_angle += 0.05 * 0.22
+		_update_loco_crossing(0.05)
 		_update_kenta(0.05)
 	var kenta_dist2 := (_kenta["root"] as Node3D).position.distance_to(
 		_player.global_position)
@@ -20256,6 +22690,34 @@ func _run_bus_test() -> void:
 		failures.append("driver bus map dark while the bus is in use")
 	_in_bus_kind = ""
 	_update_bus_lights()
+	# outside-screen bus map while driving either bus
+	_vehicle_kind = "bus"
+	_update_bus_hud_map()
+	if _bus_hud_map_panel == null or not _bus_hud_map_panel.visible \
+			or _bus_hud_map_sight_dot.position.y < 200.0 \
+			or _bus_hud_map_route_dot.position.y > 100.0:
+		failures.append("outside-screen bus map wrong while driving")
+	_vehicle_kind = "route_bus"
+	_update_bus_hud_map()
+	if not _bus_hud_map_panel.visible:
+		failures.append("outside-screen bus map missing in route bus")
+	# destination route is thick orange on the map and the
+	# road route line shows while driving
+	_bus.position = BUS_STOPS[0]
+	_bus_dest_i = 3
+	_vehicle_kind = "bus"
+	_update_bus_hud_map()
+	var first_seg := _bus_hud_map_segments[0]["node"] as ColorRect
+	var last_seg := _bus_hud_map_segments[3]["node"] as ColorRect
+	if first_seg.size.y < 10.0 or last_seg.size.y > 6.0 \
+			or _bus_road_route_root == null \
+			or not _bus_road_route_root.visible \
+			or _bus_road_route_segments != 9:
+		failures.append("bus route highlight/road line wrong")
+	_vehicle_kind = ""
+	_update_bus_hud_map()
+	if _bus_hud_map_panel.visible or _bus_road_route_root.visible:
+		failures.append("outside-screen bus map stayed after driving")
 	# delayed bus notice on the screen timetable
 	_npcs[13]["bus_waiting"] = 3
 	_bus.position = BUS_STOPS[0]
@@ -20263,14 +22725,127 @@ func _run_bus_test() -> void:
 	_park_minutes = 625.0
 	_bus_timetable_minute = -1
 	_update_bus_timetables()
-	if not "バスが遅れてます" in _bus_timetable_labels[3].text:
-		failures.append("delayed notice missing: %s" \
+	if not "バスの出発が遅れてます" in _bus_timetable_labels[3].text:
+		failures.append("delayed departure notice missing: %s" \
 			% _bus_timetable_labels[3].text)
 	_bus.position = BUS_STOPS[3]
 	_update_bus_timetables()
-	if "バスが遅れてます" in _bus_timetable_labels[3].text:
-		failures.append("delayed notice stayed after the bus came")
+	if not "バスの出発が遅れてます" in _bus_timetable_labels[3].text:
+		failures.append("delayed departure notice vanished at the stop")
+	_bus.position = BUS_STOPS[3] + Vector3(30, 0, 0)
+	_mark_bus_departed(_bus, 3, 620)
+	_update_bus_timetables()
+	if "バスの出発が遅れてます" in _bus_timetable_labels[3].text:
+		failures.append("delayed departure notice stayed after departure")
+	# fifteen minutes late with no bus at the stop: it is not coming
+	_bus_departures.clear()
+	_bus.position = BUS_STOPS[0]
+	_route_bus.position = BUS_STOPS[0]
+	_park_minutes = 636.0
+	_update_bus_timetables()
+	if not "⚠️ バスが来ません。\n次のバス停でお待ちください" \
+			in _bus_timetable_labels[3].text \
+			or "バスの出発が遅れてます" in _bus_timetable_labels[3].text:
+		failures.append("bus no-show notice missing: %s" \
+			% _bus_timetable_labels[3].text)
+	# but a bus standing at the stop has come: only its departure
+	# is late, so the no-show notice must not replace that one
+	_bus.position = BUS_STOPS[3]
+	_update_bus_timetables()
+	if not "バスの出発が遅れてます" in _bus_timetable_labels[3].text \
+			or "バスが来ません" in _bus_timetable_labels[3].text:
+		failures.append("no-show notice shown for a bus at the stop: %s" \
+			% _bus_timetable_labels[3].text)
 	_npcs[13]["bus_waiting"] = -1
+	# earthquake while driving a bus: every screen timetable
+	# shows the suspension notice with the warning mark
+	_quake_stage = "shaking"
+	_vehicle_kind = ""
+	_bus_quake_suspended = false
+	_update_bus_timetables()
+	if "地震のため運転見合わせです" in _bus_timetable_labels[0].text:
+		failures.append("quake bus notice shown before driving")
+	_vehicle_kind = "bus"
+	_update_bus_timetables()
+	for stop_i in _bus_timetable_labels.size():
+		if not "❌ 地震のため運転見合わせです" \
+				in _bus_timetable_labels[stop_i].text:
+			failures.append("quake bus notice missing at stop %d: %s" \
+				% [stop_i, _bus_timetable_labels[stop_i].text])
+	# it stays while the inspection runs, even after getting out
+	_vehicle_kind = ""
+	_quake_stage = "inspecting"
+	_update_bus_timetables()
+	if not "❌ 地震のため運転見合わせです" \
+			in _bus_timetable_labels[0].text:
+		failures.append("quake bus notice vanished during inspection")
+	_quake_stage = "delayed"
+	_update_bus_timetables()
+	if "地震のため運転見合わせです" in _bus_timetable_labels[0].text:
+		failures.append("quake bus notice stayed after inspection")
+	for stop_i in _bus_timetable_labels.size():
+		if not "⚠️ バスの運転が再開されました。\n遅れが発生しています" \
+				in _bus_timetable_labels[stop_i].text:
+			failures.append("bus resume notice missing at stop %d: %s" \
+				% [stop_i, _bus_timetable_labels[stop_i].text])
+	_quake_stage = ""
+	_update_bus_timetables()
+	if "バスの運転が再開されました" in _bus_timetable_labels[0].text:
+		failures.append("bus resume notice stayed after delays ended")
+	# train operation information uses the same marks: ❌ while
+	# suspended, ⚠️ once it has resumed with a delay
+	_rail_cock_pulled = false
+	_quake_stage = "shaking"
+	if _operation_status_text() != "❌ 運転見合わせ" \
+			or not _rail_departure_text().begins_with("❌ "):
+		failures.append("train suspension mark wrong: %s / %s" \
+			% [_operation_status_text(), _rail_departure_text()])
+	_quake_stage = "delayed"
+	if _operation_status_text() != "⚠️ 遅れ・徐行運転":
+		failures.append("train delay mark wrong: %s" \
+			% _operation_status_text())
+	_quake_stage = ""
+	# restaurant fire: a chat message tells everyone to stay low
+	_bus_chat_queue.clear()
+	if not _start_fire() or not _bus_chat_queue.any(
+			func(m): return "なるべく姿勢を低くしてください" in m):
+		failures.append("restaurant fire chat missing: %s" \
+			% str(_bus_chat_queue))
+	_update_bus_timetables()
+	if not "⚠️ この先は火事です。\n折り返しをします" \
+			in _bus_timetable_labels[2].text \
+			or "この先は火事です" in _bus_timetable_labels[0].text:
+		failures.append("park fire turnback notice wrong: %s / %s" \
+			% [_bus_timetable_labels[2].text,
+				_bus_timetable_labels[0].text])
+	_fire_stage = "extinguishing"
+	_update_bus_timetables()
+	if not "🚒 ただいまの時間は消防車が\n火を消しています" \
+			in _bus_timetable_labels[2].text \
+			or "この先は火事です" in _bus_timetable_labels[2].text \
+			or "消防車が" in _bus_timetable_labels[0].text:
+		failures.append("park extinguishing notice wrong: %s / %s" \
+			% [_bus_timetable_labels[2].text,
+				_bus_timetable_labels[0].text])
+	_fire_stage = ""
+	_update_bus_timetables()
+	if "この先は火事です" in _bus_timetable_labels[2].text \
+			or "火を消しています" in _bus_timetable_labels[2].text:
+		failures.append("park fire notice stayed after fire")
+	_fire_node.visible = false
+	_fire_truck.visible = false
+	for ff in _firefighters:
+		(ff["root"] as Node3D).visible = false
+	_evacuating = false
+	_evac_returning = false
+	for npc in _npcs:
+		npc["evac_active"] = false
+	for person in [_janitor, _kenta, _quake_inspector]:
+		if not person.is_empty():
+			person["evac_active"] = false
+	for friend in _friends:
+		friend["evac_active"] = false
+	_bus_chat_queue.clear()
 	# janitor and inspector queue for and ride the closing bus
 	_start_staff_bus_home()
 	(_janitor["root"] as Node3D).position = Vector3(25, 0, 42)
@@ -20352,6 +22927,7 @@ func _run_bus_test() -> void:
 			_loco_crossing_lamps.size(), _train_steam.size()])
 	# locomotive front (chimney end) faces along the direction of
 	# travel: east at the south crossing, north at the east side
+	_loco_depot_state = "ring"
 	_train_angle = 0.0
 	_update_train()
 	if (-_train_cars[0].global_transform.basis.z).dot(Vector3(1, 0, 0)) < 0.99:
@@ -20368,6 +22944,23 @@ func _run_bus_test() -> void:
 	_update_loco_crossing(1.0)
 	if _loco_crossing_active or _loco_crossing_t > 0.1:
 		failures.append("loco crossing barriers did not go up")
+	# crossing bell rings カンカン near an active crossing,
+	# and stays silent when the player is far away
+	_player.position = Vector3(0, 0, 46)
+	_train_angle = -0.3
+	_loco_bell_timer = 0.0
+	_loco_bell_count = 0
+	_update_loco_crossing(0.6)
+	_update_loco_crossing(0.6)
+	if _loco_bell_count < 2:
+		failures.append("crossing bell did not ring near the crossing")
+	_player.position = Vector3(0, 0, 1900)
+	_loco_bell_timer = 0.0
+	_loco_bell_count = 0
+	_update_loco_crossing(0.6)
+	if _loco_bell_count != 0:
+		failures.append("crossing bell rang while the player was far")
+	_player.position = Vector3(0, 0.2, 44)
 	# the north crossing closes on its own when the train is there
 	_train_angle = PI - 0.3
 	_update_loco_crossing(1.0)
@@ -20375,6 +22968,361 @@ func _run_bus_test() -> void:
 			or float(_loco_crossings[5]["t"]) < 0.9 \
 			or _loco_crossing_active:
 		failures.append("north loco crossing did not close on its own")
+	_train_angle = 0.0
+	_update_loco_crossing(1.0)
+	# closing time: the garden locomotive runs around to the north
+	# junction, takes the spur into its garage, and comes back out
+	# onto the ring when the park reopens
+	if _loco_depot == null or _loco_spur_total < 20.0:
+		failures.append("loco depot missing spur=%f" % _loco_spur_total)
+	_train_angle = PI - 0.5
+	_loco_depot_state = "ring"
+	_start_loco_return()
+	var depot_steps := 0
+	while _loco_depot_state != "depot" and depot_steps < 400:
+		_update_loco_depot(0.5, 1.0)
+		depot_steps += 1
+	if _loco_depot_state != "depot" \
+			or _train_cars[0].position.x > -23.0 \
+			or absf(_train_cars[0].position.z + 14.5) > 0.2 \
+			or _train_cars[2].position.x > -14.2:
+		failures.append("locomotive did not enter its garage state=%s loco=%s last=%s" % [
+			_loco_depot_state, str(_train_cars[0].position),
+			str(_train_cars[2].position)])
+	for i in 6:
+		_update_loco_depot(0.5, 1.0)
+	if _loco_depot_door_amount > 0.05:
+		failures.append("loco depot shutter did not close")
+	# nobody gets shut inside the garage: with the player inside
+	# beside the train, the shutter opens again, and it closes
+	# once the player is back outside
+	_player.position = Vector3(-20, 0.2, -12)
+	for i in 6:
+		_update_loco_depot(0.5, 1.0)
+	if _loco_depot_door_amount < 0.85:
+		failures.append("loco depot shutter shut the player inside")
+	_player.position = Vector3(0, 0.2, 44)
+	for i in 6:
+		_update_loco_depot(0.5, 1.0)
+	if _loco_depot_door_amount > 0.05:
+		failures.append("loco depot shutter stayed open after exit")
+	# with the train inside the garage, the north crossing in
+	# front of the depot must not stay active or keep ringing
+	_player.position = Vector3(0, 0.2, -1)
+	_loco_bell_timer = 0.0
+	_loco_bell_count = 0
+	_update_loco_crossing(0.6)
+	_update_loco_crossing(0.6)
+	if bool(_loco_crossings[5]["active"]) or _loco_bell_count != 0:
+		failures.append("depot-front crossing kept ringing active=%s bell=%d" \
+			% [str(_loco_crossings[5]["active"]), _loco_bell_count])
+	_player.position = Vector3(0, 0.2, 44)
+	_start_loco_leaving()
+	depot_steps = 0
+	while _loco_depot_state != "ring" and depot_steps < 400:
+		_update_loco_depot(0.5, 1.0)
+		depot_steps += 1
+	var loco_radius := Vector2(_train_cars[0].position.x,
+		_train_cars[0].position.z - 18.0).length()
+	if _loco_depot_state != "ring" or absf(loco_radius - 24.0) > 0.3:
+		failures.append("locomotive did not leave its garage state=%s pos=%s" % [
+			_loco_depot_state, str(_train_cars[0].position)])
+	_train_angle = 0.0
+	_update_train()
+	_update_loco_crossing(1.0)
+	# strong rain: chat notice, locomotive returns to its depot,
+	# and it comes back out when the rain eases
+	_set_weather("rain", false)
+	_bus_chat_queue.clear()
+	_set_weather("heavy", false)
+	if not _loco_rain_suspended \
+			or _loco_depot_state != "returning" \
+			or not _bus_chat_queue.any(func(m): return \
+				"❌ 雨が強まったため、園内の機関車は、運休でございます。車両基地に戻ります" in m):
+		failures.append("loco rain suspension/chat wrong state=%s chat=%s" \
+			% [_loco_depot_state, str(_bus_chat_queue)])
+	# disaster rain: it stops dead where it is, then resumes
+	# returning to the depot when the rain eases to heavy
+	_set_weather("disaster", false)
+	var stopped_q := _loco_route_q
+	for i in 4:
+		_update_loco_depot(0.5, 1.0)
+	if not _loco_disaster_stopped or _loco_route_q != stopped_q \
+			or not _bus_chat_queue.any(func(m): return \
+				"災害級の大雨のため、園内の機関車は停止しています" in m):
+		failures.append("loco did not stop dead in disaster rain q=%f/%f chat=%s" \
+			% [_loco_route_q, stopped_q, str(_bus_chat_queue)])
+	_set_weather("heavy", false)
+	for i in 4:
+		_update_loco_depot(0.5, 1.0)
+	if _loco_disaster_stopped or _loco_route_q <= stopped_q \
+			or not _bus_chat_queue.any(func(m): return \
+				"⚠️ 運転再開をしました。遅れが発生しています" in m):
+		failures.append("loco did not resume/chat after disaster chat=%s" \
+			% str(_bus_chat_queue))
+	_set_weather("sunny", false)
+	if _loco_rain_suspended or _loco_depot_state != "leaving":
+		failures.append("loco did not resume after rain state=%s" \
+			% _loco_depot_state)
+	depot_steps = 0
+	while _loco_depot_state != "ring" and depot_steps < 400:
+		_update_loco_depot(0.5, 1.0)
+		depot_steps += 1
+	if _loco_depot_state != "ring":
+		failures.append("loco did not return to ring after rain")
+	# wheels sit on the rails: gauge 0.9 m, bottoms at rail top
+	_update_train()
+	var wheel_gauge_ok := true
+	for car in _train_cars:
+		if absf(car.position.y - 0.24) > 0.01:
+			wheel_gauge_ok = false
+		for child in car.get_children():
+			if child is MeshInstance3D \
+					and absf(absf(child.position.x) - 0.45) < 0.01 \
+					and absf(absf(child.position.z) - 1.25) < 0.01:
+				pass
+			elif child is MeshInstance3D \
+					and absf(absf(child.position.x) - 0.7) < 0.01 \
+					and absf(absf(child.position.z) - 1.25) < 0.01:
+				wheel_gauge_ok = false
+	if not wheel_gauge_ok:
+		failures.append("loco wheels off the rails gauge/height")
+	# derailment: only at the depot point (angle PI), never on
+	# the plain curve; chat, train stopped and tilted, inspector
+	# at work, then fixed chat and an empty trial lap
+	_bus_chat_queue.clear()
+	_loco_derail_cooldown = 0.0
+	_train_angle = 0.0
+	_update_loco_depot(0.5, 1.0)
+	if _loco_derailed:
+		failures.append("loco derailed away from the point")
+	_loco_derail_point_passes = 2
+	_train_angle = PI - 0.05
+	_update_loco_depot(0.5, 1.0)
+	if not _loco_derailed:
+		failures.append("loco did not derail at the point")
+	var derailed_angle := _train_angle
+	_update_loco_depot(0.5, 1.0)
+	_update_quake_inspector(0.1)
+	var inspector_at_loco := (_quake_inspector["root"] as Node3D) \
+		.position.distance_to(_train_cars[0].position) < 3.0
+	if not _loco_derailed or _train_angle != derailed_angle \
+			or not inspector_at_loco \
+			or not _bus_chat_queue.any(func(m): return \
+				"❌ 園内の汽車がポイントの線路で脱線しました。点検員が作業をやっています" in m):
+		failures.append("loco derailment/chat/inspector wrong chat=%s" \
+			% str(_bus_chat_queue))
+	_loco_derail_timer = 0.05
+	_update_loco_depot(0.1, 1.0)
+	if _loco_derailed or not _loco_trial_run \
+			or not _bus_chat_queue.any(func(m): return \
+				"🔍 脱線が直りました。脱線点検のためただいまより乗れなくなりました。試運転を開始します" in m):
+		failures.append("loco derailment fix/trial chat wrong chat=%s" \
+			% str(_bus_chat_queue))
+	_loco_trial_angle_left = 0.01
+	_update_loco_depot(0.5, 1.0)
+	if _loco_trial_run \
+			or not _bus_chat_queue.any(func(m): return \
+				"✅ 脱線点検が終わりました。正常運転に戻ります" in m):
+		failures.append("loco trial run finish/chat wrong chat=%s" \
+			% str(_bus_chat_queue))
+	# returning to the depot derails at the point every return
+	# journey, even during the normal-operation cooldown; after
+	# the repair it carries on into the depot exactly once
+	for return_trial in 2:
+		_closing = true
+		_closed = false
+		_loco_rain_suspended = false
+		_loco_disaster_stopped = false
+		_loco_derailed = false
+		_loco_trial_run = false
+		_loco_depot_state = "ring"
+		_train_angle = PI - 0.5
+		_loco_derail_cooldown = 999.0
+		_loco_derail_point_passes = 0
+		_bus_chat_queue.clear()
+		_start_loco_return()
+		depot_steps = 0
+		while not _loco_derailed \
+				and _loco_depot_state != "depot" \
+				and depot_steps < 400:
+			_update_loco_depot(0.25, 1.0)
+			depot_steps += 1
+		_update_quake_inspector(0.1)
+		var return_radius := Vector2(_train_cars[0].position.x,
+			_train_cars[0].position.z - 18.0).length()
+		if not _loco_derailed or _loco_route_q != 0.0 \
+				or absf(return_radius - 24.75) > 0.05 \
+				or absf(_train_cars[0].rotation.z - 0.18) > 0.01 \
+				or (_quake_inspector["root"] as Node3D).position \
+					.distance_to(_train_cars[0].position) >= 3.0 \
+				or not _bus_chat_queue.any(func(m): return \
+					"❌ 園内の汽車がポイントの線路で脱線しました。点検員が作業をやっています" in m):
+			failures.append(
+				"loco did not derail returning to depot trial=%d state=%s q=%f radius=%f chat=%s" \
+				% [return_trial, _loco_depot_state, _loco_route_q,
+					return_radius, str(_bus_chat_queue)])
+		_loco_derail_timer = 0.05
+		_update_loco_depot(0.1, 1.0)
+		if _loco_derailed or _loco_depot_state != "returning" \
+				or _loco_trial_run:
+			failures.append(
+				"loco return derailment repair did not resume return state=%s" \
+				% _loco_depot_state)
+		var second_return_derailment := false
+		depot_steps = 0
+		while _loco_depot_state != "depot" and depot_steps < 400:
+			_update_loco_depot(0.25, 1.0)
+			if _loco_derailed:
+				second_return_derailment = true
+				break
+			depot_steps += 1
+		if _loco_depot_state != "depot" or second_return_derailment:
+			failures.append(
+				"loco did not finish return after derailment trial=%d state=%s second=%s" \
+				% [return_trial, _loco_depot_state,
+					str(second_return_derailment)])
+	# if the rain eases during a return-derailment repair, the
+	# locomotive backs out to the ring for its trial lap instead
+	_closing = false
+	_closed = false
+	_loco_rain_suspended = true
+	_loco_disaster_stopped = false
+	_loco_derailed = false
+	_loco_trial_run = false
+	_loco_depot_state = "ring"
+	_train_angle = PI - 0.5
+	_start_loco_return()
+	depot_steps = 0
+	while not _loco_derailed and depot_steps < 400:
+		_update_loco_depot(0.25, 1.0)
+		depot_steps += 1
+	_loco_rain_suspended = false
+	_resume_loco_after_rain()
+	if not _loco_derailed or _loco_depot_state != "returning":
+		failures.append("rain easing moved derailed loco state=%s" \
+			% _loco_depot_state)
+	_loco_derail_timer = 0.05
+	_update_loco_depot(0.1, 1.0)
+	if _loco_derailed or _loco_depot_state != "leaving" \
+			or not _loco_trial_run:
+		failures.append(
+			"loco did not back out for trial after rain eased state=%s" \
+			% _loco_depot_state)
+	depot_steps = 0
+	while _loco_depot_state != "ring" and depot_steps < 400:
+		_update_loco_depot(0.25, 1.0)
+		depot_steps += 1
+	if _loco_depot_state != "ring" or not _loco_trial_run:
+		failures.append("loco trial lap did not reach ring state=%s" \
+			% _loco_depot_state)
+	_loco_trial_angle_left = 0.01
+	_update_loco_depot(0.5, 1.0)
+	_train_angle = 0.0
+	_update_train()
+	# guests obey the locomotive fences: crossing the ring only at
+	# a level crossing, and waiting while its barriers are down
+	_closing = false
+	_closed = false
+	_evacuating = false
+	_evac_returning = false
+	_quake_stage = ""
+	_bus_wait_assign_t = 9999.0
+	for ni in _npcs.size():
+		_npcs[ni]["wait"] = 9999.0
+		_npcs[ni]["walk_route"] = []
+		_npcs[ni]["bus_waiting"] = -1
+		_npcs[ni]["bus_queue"] = -1
+	var walker := _npcs[0]
+	var walker_root := walker["root"] as Node3D
+	walker["wait"] = 0.0
+	walker["speed"] = 3.0
+	walker["area"] = 0
+	walker_root.position = Vector3(-20, 0, 18)
+	walker["target"] = Vector3(28, 0, -4)
+	_train_angle = 2.0
+	_update_loco_crossing(1.0)
+	var band_violations := 0
+	var walker_min_dist := 999.0
+	for step_i in 2400:
+		_update_npcs(1.0 / 30.0)
+		var rel := Vector2(walker_root.position.x,
+			walker_root.position.z - 18.0)
+		var rr := rel.length()
+		if rr > 21.7 and rr < 26.3:
+			var wa := atan2(rel.x, rel.y)
+			var near_gap := false
+			for ca in LOCO_CROSSING_ANGLES:
+				if _loco_angle_diff(wa, ca) < 0.16:
+					near_gap = true
+			if not near_gap:
+				band_violations += 1
+		walker_min_dist = minf(walker_min_dist,
+			walker_root.position.distance_to(Vector3(28, 0, -4)))
+		if walker_min_dist < 1.5:
+			break
+	if band_violations > 0 or walker_min_dist >= 1.5:
+		failures.append("guest crossed loco fence violations=%d dist=%.1f pos=%s" \
+			% [band_violations, walker_min_dist,
+			str(walker_root.position)])
+	# waiting at the south crossing while the barriers are down
+	walker["wait"] = 0.0
+	walker_root.position = Vector3(0, 0, 38)
+	walker["target"] = Vector3(0, 0, 46)
+	_train_angle = -0.3
+	_update_loco_crossing(1.0)
+	for step_i in 90:
+		_update_npcs(1.0 / 30.0)
+	if walker_root.position.z >= 40.0:
+		failures.append("guest entered crossing with barriers down z=%.1f" \
+			% walker_root.position.z)
+	_train_angle = 2.0
+	_update_loco_crossing(1.0)
+	var walker_max_z := walker_root.position.z
+	for step_i in 240:
+		_update_npcs(1.0 / 30.0)
+		walker_max_z = maxf(walker_max_z, walker_root.position.z)
+	if walker_max_z < 44.0:
+		failures.append("guest did not cross after barriers rose z=%.1f" \
+			% walker_max_z)
+	for ni in _npcs.size():
+		_npcs[ni]["wait"] = 0.0
+	# a visitor car stops before the south-east crossing while the
+	# locomotive is passing it, then drives on once it has gone
+	var saved_car_pos := _car.position
+	var saved_bike_pos := _bike.position
+	_car.position = Vector3(60, 0, 120)
+	_bike.position = Vector3(64, 0, 120)
+	_teleport(Vector3(0, 0.2, 120))
+	for vc_i in _visitor_cars.size():
+		_visitor_cars[vc_i]["parked"] = vc_i != 0
+	var vc0 := _visitor_cars[0]
+	var vc0_node := vc0["node"] as Node3D
+	vc0["route"] = [Vector3(13, 0, 46)]
+	vc0["index"] = 0
+	vc0["returning"] = false
+	vc0["cur_speed"] = 6.0
+	vc0_node.position = Vector3(13, 0, 32)
+	vc0_node.rotation.y = 0.0
+	_train_angle = 0.3
+	_update_loco_crossing(1.0)
+	for step_i in 120:
+		_update_visitor_cars(0.05)
+	if vc0_node.position.z >= 35.5 or float(vc0["cur_speed"]) > 0.5:
+		failures.append("visitor car did not stop at crossing z=%.1f speed=%.1f" \
+			% [vc0_node.position.z, float(vc0["cur_speed"])])
+	_train_angle = 2.5
+	_update_loco_crossing(1.0)
+	for step_i in 160:
+		_update_visitor_cars(0.05)
+	if vc0_node.position.z < 41.5:
+		failures.append("visitor car did not drive on z=%.1f" \
+			% vc0_node.position.z)
+	_reset_visitor_cars()
+	_car.position = saved_car_pos
+	_bike.position = saved_bike_pos
+	_bus_wait_assign_t = 0.0
+	walker["speed"] = 1.4
 	_train_angle = 0.0
 	_update_loco_crossing(1.0)
 	# shinkansen runs and carries the player to town
@@ -20386,9 +23334,23 @@ func _run_bus_test() -> void:
 		_shinkansen_dwell = 12.0
 		_state = "play"
 		_vehicle_kind = ""
-		if _shinkansen_safety_panels.size() != 16:
+		if _shinkansen_safety_panels.size() != 14 \
+				or _shinkansen_doors.size() != 12:
 			failures.append("shinkansen safety fences missing count=%d" \
 				% _shinkansen_safety_panels.size())
+		# platform doors open while the train dwells here,
+		# stay shut at the other station, close before departure
+		for i in 10:
+			_update_shinkansen_doors(0.2)
+		if float(_shinkansen_door_open[80.0]) < 0.99 \
+				or float(_shinkansen_door_open[1946.0]) > 0.01:
+			failures.append("shinkansen platform doors did not open")
+		_shinkansen_dwell = 1.0
+		for i in 10:
+			_update_shinkansen_doors(0.2)
+		if float(_shinkansen_door_open[80.0]) > 0.01:
+			failures.append("shinkansen platform doors did not close")
+		_shinkansen_dwell = 12.0
 		_teleport(Vector3(26, 0.2, 92))
 		if _try_board_shinkansen():
 			failures.append("boarded the shinkansen from the ground")
@@ -20466,13 +23428,24 @@ func _run_bus_test() -> void:
 	if _player.global_position.x < -97.35:
 		failures.append("player walked through the west tunnel wall x=%f" \
 			% _player.global_position.x)
-	_teleport(Vector3(-92, 0.2, 1000))
+	_teleport(Vector3(-92, 0.2, 900))
 	_walk_test_dir = Vector3(1, 0, 0)
 	for i in 120:
 		_update_player(0.05)
 	_walk_test_dir = Vector3.ZERO
 	if _player.global_position.x > -86.65:
 		failures.append("player walked through the east tunnel wall x=%f" \
+			% _player.global_position.x)
+	# inside an emergency parking bay the player can walk in,
+	# and the bay back wall stops them
+	_teleport(Vector3(-92, 0.2, 1000))
+	_walk_test_dir = Vector3(1, 0, 0)
+	for i in 120:
+		_update_player(0.05)
+	_walk_test_dir = Vector3.ZERO
+	if _player.global_position.x < -86.0 \
+			or _player.global_position.x > -80.4:
+		failures.append("tunnel parking bay walk wrong x=%f" \
 			% _player.global_position.x)
 	# while open, a town visitor waits at the stop and rides the
 	# bus to ゆうえんち入口
@@ -20597,6 +23570,20 @@ func _run_bus_test() -> void:
 	_vehicle_test_input = Vector2.ZERO
 	if _route_bus.position.z > 1899.0 or absf(_route_bus.position.y) > 0.2:
 		failures.append("route bus did not drive north through the tunnel")
+	# emergency parking bays: a bus can pull into the widened
+	# alcove, and the bay walls stop it going farther
+	_route_bus.position = Vector3(-83.5, 0.05, 1004)
+	_vehicle_speed = 0.0
+	_update_vehicle(0.016)
+	if absf(_route_bus.position.x + 83.5) > 0.1 \
+			or absf(_route_bus.position.z - 1004.0) > 0.1:
+		failures.append("route bus could not stay in tunnel parking bay")
+	_route_bus.position = Vector3(-81.0, 0.05, 1018)
+	_vehicle_speed = 0.0
+	_update_vehicle(0.016)
+	if _route_bus.position.x > -82.0 \
+			or _route_bus.position.z > 1017.5:
+		failures.append("tunnel parking bay walls did not stop bus")
 	if _phase_for_minutes(409.0) != 2 or _phase_for_minutes(410.0) != 3 \
 			or _phase_for_minutes(449.0) != 3 \
 			or _phase_for_minutes(450.0) != 0:
@@ -20777,7 +23764,65 @@ func _run_bus_test() -> void:
 			* _bus_seat_position(BUS_FRIEND_SEATS[fi])
 		if (_friends[fi]["root"] as Node3D).position.distance_to(want) > 0.01:
 			failures.append("friend is not in their bus seat")
+	_muse_following = true
+	_update_muse_home(0.016)
+	var muse_want := _bus.position + _bus.transform.basis \
+		* _bus_seat_position(BUS_MUSE_SEAT)
+	if _muse_home_char.global_position.distance_to(muse_want) > 0.01:
+		failures.append("muse is not in her bus seat")
+	_muse_following = false
+	_muse_char_to_room()
 	_in_bus_kind = ""
+	# A key phone: Muse comes from her room and follows; a second
+	# press while she is already here does not repeat the call
+	_state = "play"
+	_vehicle_kind = ""
+	_in_bus_kind = ""
+	_in_muse_home = false
+	_sleeping = false
+	_in_bath = false
+	_muse_call_cooldown = 0.0
+	_player.global_position = Vector3(0, 0.2, 44)
+	if not _call_muse() or not _muse_following \
+			or _muse_home_char.get_parent() != self \
+			or _player.global_position.distance_to(
+				_muse_home_char.global_position) > 3.0 \
+			or not "もしもし" in _muse_home_speech.text:
+		failures.append("A key phone did not bring Muse")
+	if _call_muse():
+		failures.append("muse phone repeated while she is already here")
+	# phoning while riding a train: she waits, then comes on alighting
+	_muse_following = false
+	_muse_char_to_room()
+	_muse_call_cooldown = 0.0
+	_state = "shinkansen"
+	if not _call_muse() or not _muse_call_pending \
+			or _muse_home_char.get_parent() != _muse_room:
+		failures.append("muse phone on a train did not wait")
+	_state = "play"
+	_update_muse_home(0.016)
+	if _muse_call_pending or _muse_home_char.get_parent() != self \
+			or _player.global_position.distance_to(
+				_muse_home_char.global_position) > 3.0:
+		failures.append("muse did not come after alighting")
+	# phoning while in a bus seats her in her reserved seat
+	_muse_following = false
+	_muse_char_to_room()
+	_muse_call_cooldown = 0.0
+	_in_bus_kind = "bus"
+	muse_want = _bus.position + _bus.transform.basis \
+		* _bus_seat_position(BUS_MUSE_SEAT)
+	if not _call_muse() \
+			or _muse_home_char.global_position.distance_to(muse_want) > 0.01:
+		failures.append("muse phone in a bus did not seat her")
+	_muse_following = false
+	_muse_call_pending = false
+	_muse_char_to_room()
+	_in_bus_kind = ""
+	_muse_call_cooldown = 0.0
+	_muse_call_phone_t = 0.0
+	if _player_phone != null and not _phone_visible:
+		_player_phone.visible = false
 	# calling a bus with a guest aboard carries the guest along
 	_bus_passengers = [0]
 	_route_bus_passengers.clear()
@@ -20850,6 +23895,142 @@ func _run_bus_test() -> void:
 	if _plane_at_north or _state != "play" \
 			or _player.global_position.z < 0.0:
 		failures.append("return flight did not arrive")
+	# grounded signs: entrance, the five-minute towns and the walk
+	# to town all stand on poles from the ground, none floating
+	if _tunnel_exits != 3:
+		failures.append("tunnel emergency exits missing: %d" % _tunnel_exits)
+	if _tunnel_parking_bays != 3:
+		failures.append("tunnel emergency parking bays missing: %d" \
+			% _tunnel_parking_bays)
+	if _muse_room == null or _muse_home_char == null:
+		failures.append("muse home missing")
+	if _muse_holiday == null or _muse_route.size() < 15:
+		failures.append("muse holiday missing")
+	if _fire_stations.size() != 3:
+		failures.append("fire stations missing: %d" % _fire_stations.size())
+	if _model_shop == null or _model_shop_clerk_speech == null \
+			or _model_shop_layout_train == null:
+		failures.append("railway model shop missing")
+	var muse_buys_at_shop := false
+	for stop in _muse_route:
+		if stop[0] == Vector3(18, 0, 101.3) \
+				and "鉄道模型の店" in stop[2]:
+			muse_buys_at_shop = true
+	if not muse_buys_at_shop:
+		failures.append("holiday Muse does not buy at the model shop")
+	_state = "play"
+	_vehicle_kind = ""
+	_in_bus_kind = ""
+	_model_train_count = 0
+	_player.global_position = Vector3(18, 0.2, 101.5)
+	if not _buy_model_train() or _model_train_count != 1 \
+			or not _player_model_train.visible \
+			or not "鉄道模型×1" in _items_label.text:
+		failures.append("could not buy a railway model at the counter")
+	if not _buy_model_train() or _model_train_count != 2:
+		failures.append("second railway model purchase failed")
+	_model_train_count = 0
+	_player_model_train.visible = false
+	_update_items_label()
+	_player.global_position = Vector3(0, 0.2, 44)
+	if _town_ground_count < 4:
+		failures.append("town ground missing: %d" % _town_ground_count)
+	if _ground_signs.size() < 43:
+		failures.append("ground signs missing: %d" % _ground_signs.size())
+	for entry in _ground_signs:
+		var sign_root := entry[0] as Node3D
+		if sign_root.position.y > 6.91:
+			failures.append("sign floating: %s at %s" % [
+				entry[1], str(sign_root.position)])
+	# following Muse stays at the player's height on a platform /
+	# upper floor instead of sinking to ground level, waits where
+	# she is while the player drives, and comes once they get out
+	_state = "play"
+	_vehicle_kind = ""
+	_in_bus_kind = ""
+	_in_muse_home = false
+	_muse_following = true
+	_muse_play_timer = 0.0
+	_player.global_position = Vector3(0, 12.2, 44)
+	_muse_char_to_world(Vector3(1.8, 12.2, 45.8))
+	_update_muse_home(0.016)
+	if _muse_home_char.global_position.y < 11.0:
+		failures.append("following Muse sank from a high place: %s" \
+			% str(_muse_home_char.global_position))
+	_player.global_position = Vector3(0, 0.2, 44)
+	_muse_char_to_world(Vector3(1.8, 0.2, 45.8))
+	_vehicle_kind = "car"
+	_player.global_position = Vector3(120, 0.2, 44)
+	_update_muse_home(0.016)
+	if _muse_home_char.global_position.distance_to(
+			Vector3(1.8, 0.2, 45.8)) > 0.5:
+		failures.append("Muse popped up beside the car: %s" \
+			% str(_muse_home_char.global_position))
+	_vehicle_kind = ""
+	_update_muse_home(0.016)
+	if _player.global_position.distance_to(
+			_muse_home_char.global_position) > 3.0:
+		failures.append("Muse did not come after getting out of the car")
+	# umbrellas: both Muses carry one in the rain and close it
+	# inside the model shop; the player's closes there and in the
+	# fire-station garage too
+	var saved_weather4 := _weather
+	_weather = "rain"
+	_player.global_position = Vector3(0, 0.2, 44)
+	_muse_char_to_world(Vector3(1.8, 0.2, 45.8))
+	_muse_holiday.position = Vector3(3, 0, 52)
+	_update_umbrella_indoors()
+	if _muse_umbrella == null or not _muse_umbrella.visible \
+			or _muse_holiday_umbrella == null \
+			or not _muse_holiday_umbrella.visible:
+		failures.append("Muse has no umbrella in the rain")
+	_player.global_position = Vector3(18, 0.2, 101.5)
+	_muse_char_to_world(Vector3(19.8, 0.2, 101.5))
+	_muse_holiday.position = Vector3(18, 0, 101.3)
+	_set_umbrella(true)
+	_update_umbrella_indoors()
+	if _umbrella_open or _muse_umbrella.visible \
+			or _muse_holiday_umbrella.visible:
+		failures.append("umbrella stayed open in the model shop")
+	_player.global_position = Vector3(50, 0.2, 102)
+	_set_umbrella(true)
+	_update_umbrella_indoors()
+	if _umbrella_open:
+		failures.append("umbrella stayed open in the fire station")
+	_weather = saved_weather4
+	_set_umbrella(false)
+	_umbrella_auto_closed = false
+	_muse_following = false
+	_muse_char_to_room()
+	_muse_holiday.position = Vector3(3, 0, 52)
+	_player.global_position = Vector3(0, 0.2, 44)
+	# Tab character cycle includes the inspector as the seventh
+	# player character, with helmet, stripes, clipboard and sign;
+	# cycling past the inspector removes those accessories again
+	var saved_character_index := _character_index
+	_character_index = PLAYER_CHARACTERS.size() - 2
+	_cycle_character()
+	var inspector_sign := _visual.get_node_or_null(
+		"PlayerInspectorSign") as Label3D
+	if PLAYER_CHARACTERS.size() != 7 \
+			or _character_index != PLAYER_CHARACTERS.size() - 1 \
+			or PLAYER_CHARACTERS[_character_index]["name"] != "点検員" \
+			or _visual.get_node_or_null("PlayerInspectorHelmet") == null \
+			or _visual.get_node_or_null(
+				"PlayerInspectorStripeUpper") == null \
+			or _visual.get_node_or_null(
+				"PlayerInspectorStripeLower") == null \
+			or _visual.get_node_or_null(
+				"PlayerInspectorClipboard") == null \
+			or inspector_sign == null \
+			or inspector_sign.text != "🔍 点検員":
+		failures.append("inspector is not a complete player character")
+	_cycle_character()
+	if _character_index != 0 \
+			or _visual.get_node_or_null("PlayerInspectorSign") != null:
+		failures.append("inspector accessories stayed on the next character")
+	while _character_index != saved_character_index:
+		_cycle_character()
 	if failures.is_empty():
 		print("BUS_TEST_OK")
 		get_tree().quit(0)
